@@ -248,6 +248,16 @@ export class ReflowEngine implements Engine {
     return { chapter, offset };
   }
 
+  /** The element a link points at (for footnote pop-ups), or null. */
+  linkTarget(href: string): HTMLElement | null {
+    const i = href.indexOf('#');
+    if (i < 0) return null;
+    const path = href.slice(0, i);
+    const chapter = path ? this.book.hrefIndex.get(path) : this.chapter;
+    if (chapter === undefined) return null;
+    return this.book.chapters[chapter].node.querySelector<HTMLElement>('#' + CSS.escape(idPrefix + decodeURIComponent(href.slice(i + 1))));
+  }
+
   search(q: string): SearchHit[] {
     const hits: SearchHit[] = [];
     const needle = q.trim().toLowerCase();

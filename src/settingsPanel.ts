@@ -1,6 +1,7 @@
 // The "Aa" panel: themes, typography, layout, page-turn and eye comfort.
-import { FONTS, THEMES, settings, update, type FontId, type Layout, type Settings, type ThemeId, type TurnAnim } from './settings';
-import { h } from './ui';
+import { platform, native, lockRotation, scheduleReminder } from './native';
+import { FONTS, THEMES, onSettings, settings, update, type FontId, type Layout, type Rotation, type Settings, type ThemeId, type TurnAnim } from './settings';
+import { h, toast } from './ui';
 
 function seg<T extends string>(label: string, key: keyof Settings, options: [T, string][]) {
   const row = h('div', { class: 'seg' });
@@ -97,9 +98,54 @@ export function settingsPanel(opts: { fixedLayout?: boolean } = {}) {
       opts.fixedLayout ? null : seg<Layout>('Layout', 'layout', [['auto', 'Auto'], ['single', 'Single'], ['spread', 'Two pages']]),
       seg<TurnAnim>('Page turn', 'anim', [['curl', 'Curl'], ['flip', 'Book'], ['slide', 'Slide'], ['fade', 'Fade'], ['none', 'None']]),
       toggle('Page-turn sound', 'sound'),
+      toggle('Page-turn vibration', 'haptics', 'A light tap as the page lands'),
+      platform === 'android' ? toggle('Volume buttons turn pages', 'volumeKeys') : null,
+    ),
+    h('section', null,
+      h('h3', null, 'Device'),
+      toggle('Keep the screen on while reading', 'keepAwake'),
+      opts.fixedLayout ? null : toggle('Quick definitions', 'quickDefine', 'Long-press a word to see what it means'),
+      seg<Rotation>('Rotation', 'rotation', [['auto', 'Auto'], ['portrait', 'Portrait'], ['landscape', 'Landscape']]),
+      native ? reminderField() : null,
     ),
   );
 }
+
+function reminderField() {
+  const input = h('input', { type: 'time', class: 'input time', value: settings.reminder || '21:00', disabled: !settings.reminder }) as HTMLInputElement;
+  const apply = async () => {
+    const r = await scheduleReminder(settings.reminder || null, settings.dailyGoal);
+    if (r === 'denied') {
+      toast('Allow notifications for Quire in Android settings to get reminders.', 5000);
+      update({ reminder: '' });
+      box.checked = false;
+      input.disabled = true;
+    }
+  };
+  const box = h('input', { type: 'checkbox', checked: !!settings.reminder, onchange: () => {
+    update({ reminder: box.checked ? input.value || '21:00' : '' });
+    input.disabled = !box.checked;
+    apply();
+  } }) as HTMLInputElement;
+  input.addEventListener('change', () => {
+    if (!box.checked) return;
+    update({ reminder: input.value });
+    apply();
+  });
+  return h('div', null,
+    h('label', { class: 'toggle' }, h('span', null, 'Daily reading reminder', h('small', null, 'A gentle nudge at the same time each day')), box, h('span', { class: 'switch' })),
+    h('div', { class: 'field reminder-time' }, input));
+}
+
+// Rotation lock applies as soon as it changes.
+let lastRotation = settings.rotation;
+onSettings((s) => {
+  if (s.rotation !== lastRotation) {
+    lastRotation = s.rotation;
+    lockRotation(s.rotation);
+  }
+});
+lockRotation(settings.rotation);
 
 function alignSeg() {
   const row = h('div', { class: 'seg' });

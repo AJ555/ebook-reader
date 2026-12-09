@@ -1,6 +1,6 @@
 // Tiny promise wrapper around IndexedDB. Everything stays on the device.
 
-export type Format = 'epub' | 'pdf' | 'txt' | 'html';
+export type Format = 'epub' | 'pdf' | 'txt' | 'html' | 'mobi' | 'cbz' | 'cbr';
 
 export interface Position {
   chapter: number; // spine index (or page index for PDF)
@@ -18,7 +18,11 @@ export interface BookMeta {
   position?: Position;
   finished?: boolean;
   collections: string[];
-  source: 'import' | 'classic' | 'gutenberg';
+  source: 'import' | 'classic' | 'gutenberg' | 'standard' | 'archive' | 'wikisource' | 'opds' | 'web';
+  sourceUrl?: string; // where it came from (for 'web' sources)
+  rating?: number; // 1..5, given when finished
+  finishedAt?: number;
+  startedAt?: number;
   gid?: number;
   url?: string; // for bundled classics the file is fetched on first open
   hasFile: boolean;

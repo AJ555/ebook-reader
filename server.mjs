@@ -1,5 +1,5 @@
-// Production server: serves the built app from ./dist and proxies Project
-// Gutenberg book downloads (gutenberg.org sends no CORS headers).
+// Production server for the browser build: serves ./dist and proxies book
+// catalogues/downloads from sites that send no CORS headers (see proxy.mjs).
 // Usage: npm run build && npm start   (PORT defaults to 5173)
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { handleProxy } from './proxy.mjs';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), 'dist');
 const port = Number(process.env.PORT) || 5173;
@@ -20,6 +21,7 @@ const ALLOWED = /^\/cache\/epub\/\d+\/pg\d+(-images)?(\.epub|\.cover\.medium\.jp
 
 createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/proxy') return handleProxy(req, res);
   if (url.pathname.startsWith('/gutenberg/')) {
     const path = url.pathname.slice('/gutenberg'.length);
     if (!ALLOWED.test(path)) return res.writeHead(404).end();

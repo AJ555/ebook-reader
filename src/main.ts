@@ -7,15 +7,41 @@ import '@fontsource-variable/fraunces';
 import '@fontsource/atkinson-hyperlegible/400.css';
 import '@fontsource/atkinson-hyperlegible/700.css';
 import '@fontsource-variable/inter';
+import '@fontsource/lora/400.css';
+import '@fontsource/lora/400-italic.css';
+import '@fontsource/lora/600.css';
+import '@fontsource/merriweather/400.css';
+import '@fontsource/merriweather/400-italic.css';
+import '@fontsource/merriweather/700.css';
+import '@fontsource/source-serif-4/400.css';
+import '@fontsource/source-serif-4/400-italic.css';
+import '@fontsource/source-serif-4/600.css';
+import '@fontsource/crimson-pro/400.css';
+import '@fontsource/crimson-pro/400-italic.css';
+import '@fontsource/crimson-pro/600.css';
+import '@fontsource/libre-baskerville/400.css';
+import '@fontsource/libre-baskerville/400-italic.css';
+import '@fontsource/libre-baskerville/700.css';
+import '@fontsource/nunito/400.css';
+import '@fontsource/nunito/400-italic.css';
+import '@fontsource/nunito/700.css';
+import '@fontsource/lexend/400.css';
+import '@fontsource/lexend/600.css';
+import '@fontsource/opendyslexic/400.css';
+import '@fontsource/opendyslexic/700.css';
+import '@fontsource/noto-serif-devanagari/400.css';
+import '@fontsource/noto-serif-devanagari/600.css';
 import './styles.css';
 
-import { addFromGutenberg, allBooks, deleteBook, importFile, seedClassics } from './books';
+import { FORMAT_LABEL, allBooks, deleteBook, importFile, seedClassics } from './books';
+import { discoverView } from './discover';
+import { onBackButton, onOpenedFile, saveFile, setSystemBars } from './native';
 import { cover } from './covers';
 import { db, today, type Annotation, type BookMeta, type DayStat, type VocabWord } from './db';
 import { activeReader, openReader } from './reader/reader';
-import { THEMES, applyTheme, effectiveTheme, settings, update } from './settings';
+import { THEMES, applyTheme, effectiveTheme, onSettings, settings, update } from './settings';
 import { settingsPanel } from './settingsPanel';
-import { confirmDialog, escapeHtml, fmtMinutes, h, icon, iconBtn, sheet, toast } from './ui';
+import { closeSheets, confirmDialog, escapeHtml, fmtMinutes, h, icon, iconBtn, sheet, toast } from './ui';
 
 const app = document.getElementById('app')!;
 applyTheme();
@@ -49,6 +75,7 @@ function page(active: Route, ...content: (Node | null)[]) {
 
 // ------------------------------------------------------------------ library
 
+const ACCEPT = '.epub,.pdf,.mobi,.azw,.azw3,.prc,.cbz,.cbr,.txt,.md,.html,.htm,application/epub+zip,application/pdf,application/x-mobipocket-ebook,application/vnd.comicbook+zip,application/vnd.comicbook-rar';
 let filter: 'all' | 'reading' | 'unread' | 'finished' | string = 'all';
 let sort: 'recent' | 'title' | 'author' | 'progress' = (localStorage.getItem('quire.sort') as any) || 'recent';
 let query = '';
@@ -74,7 +101,7 @@ async function libraryView() {
         h('div', { class: 'hero-text' },
           h('div', { class: 'eyebrow' }, 'Welcome'),
           h('h1', null, 'A quiet place to read.'),
-          h('p', { class: 'lede' }, 'Sixteen timeless classics are already on your shelf. Import your own EPUB, PDF or text files, or discover tens of thousands more free books.'),
+          h('p', { class: 'lede' }, 'Sixteen timeless classics are already on your shelf. Import your own EPUB, PDF, Kindle (DRM-free) or comic files, or discover thousands more free books, children’s stories and comics.'),
         ),
       );
 
@@ -100,7 +127,7 @@ async function libraryView() {
       : sort === 'progress' ? b.progress - a.progress
       : (b.lastOpened ?? b.addedAt) - (a.lastOpened ?? a.addedAt));
 
-  const fileInput = h('input', { type: 'file', accept: '.epub,.pdf,.txt,.md,.html,.htm,application/epub+zip,application/pdf', multiple: true, hidden: true, onchange: (e: Event) => importFiles((e.target as HTMLInputElement).files) }) as HTMLInputElement;
+  const fileInput = h('input', { type: 'file', accept: ACCEPT, multiple: true, hidden: true, onchange: (e: Event) => importFiles((e.target as HTMLInputElement).files) }) as HTMLInputElement;
   const search = h('input', { type: 'search', class: 'input search-lib', placeholder: 'Search your library', value: query, oninput: (e: Event) => ((query = (e.target as HTMLInputElement).value), renderGrid()) }) as HTMLInputElement;
   const sortSel = h('select', { class: 'select', 'aria-label': 'Sort', onchange: (e: Event) => ((sort = (e.target as HTMLSelectElement).value as any), localStorage.setItem('quire.sort', sort), libraryView()) },
     ...([['recent', 'Recent'], ['title', 'Title'], ['author', 'Author'], ['progress', 'Progress']] as const).map(([v, l]) => h('option', { value: v, selected: sort === v }, l)));
@@ -129,7 +156,7 @@ async function libraryView() {
 
 function bookCard(b: BookMeta) {
   const pct = Math.round(b.progress * 100);
-  const status = b.finished ? 'Finished' : pct ? `${pct}%` : b.source === 'import' ? b.format.toUpperCase() : 'New';
+  const status = b.finished ? 'Finished' : pct ? `${pct}%` : b.source === 'import' ? FORMAT_LABEL[b.format] : 'New';
   return h('article', { class: 'card' },
     h('button', { class: 'card-cover', onclick: () => open(b), 'aria-label': `Open ${b.title}` }, cover(b, 'md'),
       pct && !b.finished ? h('span', { class: 'card-progress' }, h('span', { style: { width: `${pct}%` } })) : null),
@@ -184,127 +211,6 @@ window.addEventListener('drop', (e) => {
 
 function open(b: BookMeta) {
   location.hash = `#/read/${encodeURIComponent(b.id)}`;
-}
-
-// ------------------------------------------------------------------ discover (Project Gutenberg)
-
-const TOPICS = ['Fiction', 'Mystery', 'Adventure', 'Romance', 'Science fiction', 'Philosophy', 'Poetry', 'History', 'Children', 'Horror', 'Humor', 'Short stories'];
-let discoverQuery = '';
-let discoverTopic = '';
-
-async function discoverView() {
-  const results = h('div', { class: 'grid discover-grid' });
-  const more = h('div', { class: 'more-row' });
-  const input = h('input', { type: 'search', class: 'input big', placeholder: 'Search 75,000+ free books by title or author', value: discoverQuery }) as HTMLInputElement;
-  const form = h('form', { class: 'discover-search', onsubmit: (e: Event) => { e.preventDefault(); discoverQuery = input.value.trim(); discoverTopic = ''; load(); } }, icon('search'), input);
-  const topics = h('div', { class: 'chips' });
-  const renderTopics = () => topics.replaceChildren(
-    h('button', { class: `chip ${!discoverTopic && !discoverQuery ? 'on' : ''}`, onclick: () => { discoverTopic = ''; discoverQuery = ''; input.value = ''; load(); } }, 'Popular'),
-    ...TOPICS.map((t) => h('button', { class: `chip ${discoverTopic === t ? 'on' : ''}`, onclick: () => { discoverTopic = t; discoverQuery = ''; input.value = ''; load(); } }, t)));
-
-  const load = async (url?: string) => {
-    renderTopics();
-    if (!url) results.replaceChildren(...Array.from({ length: 12 }, () => h('div', { class: 'card skeleton' }, h('div', { class: 'cover cover-md' }), h('div', { class: 'sk-line' }), h('div', { class: 'sk-line short' }))));
-    more.replaceChildren();
-    const params = new URLSearchParams({ languages: 'en' });
-    if (discoverQuery) params.set('search', discoverQuery);
-    if (discoverTopic) params.set('topic', discoverTopic.toLowerCase());
-    // The catalogue service can be slow on uncached searches; reassure, and cache results.
-    const slow = window.setTimeout(() => {
-      if (!url) results.prepend(h('p', { class: 'muted empty slow-note' }, 'Searching the Gutenberg catalogue — this can take up to a minute the first time…'));
-    }, 3500);
-    try {
-      const data = await gutendex(url ?? `https://gutendex.com/books/?${params}`);
-      clearTimeout(slow);
-      results.querySelector('.slow-note')?.remove();
-      const owned = new Set((await allBooks()).map((b) => b.id));
-      const cards = (data.results as any[]).filter((g) => g.formats?.['application/epub+zip'] && g.media_type !== 'Sound').map((g) => gutenbergCard(g, owned.has(`pg-${g.id}`)));
-      if (!url) results.replaceChildren();
-      results.append(...cards);
-      if (!data.results.length && !url) results.replaceChildren(h('p', { class: 'muted empty' }, 'No books found. Try a different search.'));
-      if (data.next) more.replaceChildren(h('button', { class: 'btn ghost', onclick: () => load(data.next) }, 'Load more'));
-    } catch {
-      clearTimeout(slow);
-      results.replaceChildren(h('p', { class: 'muted empty' }, 'Couldn’t reach the Gutenberg catalogue. Check your connection and try again — your library still works offline.'));
-    }
-  };
-
-  page('discover',
-    h('section', { class: 'discover-head' },
-      h('div', { class: 'eyebrow' }, 'Discover'),
-      h('h1', null, 'Free books, forever.'),
-      h('p', { class: 'lede' }, 'Browse Project Gutenberg’s library of public-domain classics. Every book is free to download and keep.'),
-      form,
-      topics,
-    ),
-    results,
-    more,
-    h('aside', { class: 'kindle-note' },
-      h('h3', null, 'About Kindle books'),
-      h('p', null, 'Books bought on Amazon are protected by DRM and can only be opened in Kindle apps — Amazon offers no public way for other readers to sell or open them. Quire reads any DRM-free EPUB or PDF, including books from Project Gutenberg, Standard Ebooks, and stores that sell DRM-free titles.'),
-    ),
-  );
-  load();
-}
-
-const GCACHE = 'quire.gutendex';
-async function gutendex(url: string) {
-  const cache: Record<string, { t: number; d: any }> = JSON.parse(localStorage.getItem(GCACHE) || '{}');
-  const hit = cache[url];
-  if (hit && Date.now() - hit.t < 3 * 864e5) return hit.d;
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const d = await r.json();
-  // Keep the 30 most recent responses.
-  cache[url] = { t: Date.now(), d };
-  const keys = Object.keys(cache).sort((a, b) => cache[b].t - cache[a].t).slice(0, 30);
-  try {
-    localStorage.setItem(GCACHE, JSON.stringify(Object.fromEntries(keys.map((k) => [k, cache[k]]))));
-  } catch {
-    localStorage.removeItem(GCACHE);
-  }
-  return d;
-}
-
-function gutenbergCard(g: any, owned: boolean) {
-  const author = (g.authors?.[0]?.name ?? 'Unknown').split(', ').reverse().join(' ');
-  const img = g.formats?.['image/jpeg'];
-  const meta = { title: g.title as string, author, coverUrl: undefined as string | undefined };
-  const c = cover(meta, 'md');
-  if (img) {
-    const im = h('img', { src: img, alt: '', loading: 'lazy', class: 'g-img', onerror: () => im.remove() });
-    c.appendChild(im);
-  }
-  return h('article', { class: 'card' },
-    h('button', { class: 'card-cover', onclick: () => gutenbergDetail(g, author, owned), 'aria-label': g.title }, c),
-    h('div', { class: 'card-meta' },
-      h('div', { class: 'card-title', title: g.title }, g.title),
-      h('div', { class: 'card-sub' }, h('span', null, author), owned ? h('span', { class: 'badge done' }, 'In library') : null)),
-  );
-}
-
-function gutenbergDetail(g: any, author: string, owned: boolean) {
-  const btn = h('button', { class: 'btn wide' }, owned ? 'Open' : 'Get it free & read') as HTMLButtonElement;
-  btn.onclick = async () => {
-    btn.disabled = true;
-    btn.textContent = 'Downloading…';
-    try {
-      const m = await addFromGutenberg({ id: g.id, title: g.title, author, summary: g.summaries?.[0], language: g.languages?.[0] });
-      open(m);
-    } catch (e) {
-      toast((e as Error).message, 6000);
-      btn.disabled = false;
-      btn.textContent = 'Try again';
-    }
-  };
-  const body = h('div', { class: 'g-detail' },
-    h('div', { class: 'g-detail-top' }, cover({ title: g.title, author }, 'md'), h('div', null, h('h3', null, g.title), h('div', { class: 'muted' }, author),
-      h('div', { class: 'muted small' }, `${(g.download_count ?? 0).toLocaleString()} downloads · Public domain`))),
-    g.summaries?.[0] ? h('p', { class: 'g-summary' }, g.summaries[0]) : null,
-    g.subjects?.length ? h('div', { class: 'chips' }, ...g.subjects.slice(0, 6).map((s: string) => h('span', { class: 'chip static' }, s.split(' -- ')[0]))) : null,
-    btn,
-  );
-  sheet('Book details', body, { side: 'right' });
 }
 
 // ------------------------------------------------------------------ words (vocabulary builder)
@@ -436,8 +342,7 @@ async function insightsView() {
 
 async function exportBackup() {
   const data = { app: 'quire', version: 1, exportedAt: new Date().toISOString(), books: await allBooks(), annotations: await db.all('annotations'), vocab: await db.all('vocab'), stats: await db.all('stats'), settings };
-  const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: `quire-backup-${today()}.json` });
-  a.click();
+  await saveFile(`quire-backup-${today()}.json`, JSON.stringify(data), 'application/json');
 }
 
 function importBackup() {
@@ -474,15 +379,17 @@ async function route() {
     const book = await db.get<BookMeta>('books', decodeURIComponent(m[1]));
     if (!book) return void (location.hash = '#/library');
     document.body.classList.add('reading');
+    paintBars();
     await openReader(book, app, () => {
       document.body.classList.remove('reading');
+      paintBars();
       if (location.hash.startsWith('#/read/')) location.hash = '#/library';
       else route();
     });
     return;
   }
   document.body.classList.remove('reading');
-  if (hash.startsWith('#/discover')) discoverView();
+  if (hash.startsWith('#/discover')) discoverView(page, open);
   else if (hash.startsWith('#/words')) wordsView();
   else if (hash.startsWith('#/insights')) insightsView();
   else libraryView();
@@ -494,8 +401,45 @@ window.addEventListener('hashchange', () => {
   route();
 });
 
+// Phone: Android's Back button closes sheets, then the book, then goes back a screen.
+onBackButton(() => {
+  const open = document.querySelector('.sheet-wrap .scrim, .dialog-wrap');
+  if (open) {
+    (document.querySelector('.dialog-wrap') as HTMLElement | null)?.remove();
+    closeSheets();
+    return true;
+  }
+  if (activeReader.close) {
+    activeReader.close();
+    return true;
+  }
+  if (location.hash && !location.hash.startsWith('#/library')) {
+    location.hash = '#/library';
+    return true;
+  }
+  return false;
+});
+// Books opened from other apps ("Open with" / "Share" → Quire).
+onOpenedFile(async (file) => {
+  try {
+    toast(`Importing ${file.name}…`, 10000);
+    const m = await importFile(file);
+    toast(`Added “${m.title}”`);
+    open(m);
+  } catch (e) {
+    toast((e as Error).message, 6000);
+  }
+});
+const paintBars = () => {
+  const t = THEMES[effectiveTheme()];
+  setSystemBars({ dark: t.dark, color: t.bg, hidden: document.body.classList.contains('reading') });
+};
+onSettings(paintBars);
+
 (async () => {
   await seedClassics();
   route();
-  if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
+  paintBars();
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => undefined);
+  if ('serviceWorker' in navigator && import.meta.env.PROD && !(window as any).Capacitor?.isNativePlatform?.()) navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
 })();

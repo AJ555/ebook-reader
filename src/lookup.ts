@@ -3,22 +3,84 @@
 import { db, uid, type VocabWord } from './db';
 import { escapeHtml, h, sheet } from './ui';
 
-export async function define(word: string): Promise<{ html: string; short: string } | null> {
-  const r = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.toLowerCase())}`);
-  if (!r.ok) return null;
-  const data = await r.json();
-  if (!Array.isArray(data) || !data.length) return null;
-  const e = data[0];
-  const phon = e.phonetic || e.phonetics?.find((p: any) => p.text)?.text || '';
-  let short = '';
-  const parts = (e.meanings || []).slice(0, 4).map((m: any) => {
-    const defs = (m.definitions || []).slice(0, 3);
-    if (!short && defs[0]) short = `${m.partOfSpeech}: ${defs[0].definition}`;
-    return `<div class="def-pos">${escapeHtml(m.partOfSpeech || '')}</div><ol>${defs
-      .map((d: any) => `<li>${escapeHtml(d.definition)}${d.example ? `<div class="def-ex">“${escapeHtml(d.example)}”</div>` : ''}</li>`)
-      .join('')}</ol>`;
-  });
-  return { html: `<div class="def-word">${escapeHtml(e.word)} <span class="def-phon">${escapeHtml(phon)}</span></div>${parts.join('')}`, short };
+// ---------------------------------------------------------------- offline dictionary
+// WordNet 3.1 (Princeton), split by first letter into public/dict/<letter>.json.
+type Sense = [pos: string, def: string, ex?: string];
+const shards = new Map<string, Promise<Record<string, Sense[]> | null>>();
+function shard(k: string) {
+  let p = shards.get(k);
+  if (!p) {
+    p = fetch(`./dict/${k}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    shards.set(k, p);
+    p.then((v) => v || shards.delete(k));
+  }
+  return p;
+}
+
+/** Dictionary forms a word might come from ("running" → run, "wolves" → wolf). */
+export function lemmas(word: string): string[] {
+  const w = word.toLowerCase().replace(/[’']s$/, '').replace(/[’']/g, "'");
+  const out = [w];
+  const add = (x: string) => x.length > 1 && !out.includes(x) && out.push(x);
+  const rules: [RegExp, string][] = [
+    [/ies$/, 'y'], [/ves$/, 'f'], [/ves$/, 'fe'], [/(ss|sh|ch|x|z|o)es$/, '$1'], [/s$/, ''],
+    [/ied$/, 'y'], [/([^aeiou])\1ed$/, '$1'], [/ed$/, 'e'], [/ed$/, ''],
+    [/([^aeiou])\1ing$/, '$1'], [/ing$/, 'e'], [/ing$/, ''],
+    [/ier$/, 'y'], [/iest$/, 'y'], [/([^aeiou])\1er$/, '$1'], [/([^aeiou])\1est$/, '$1'], [/er$/, ''], [/est$/, ''], [/er$/, 'e'], [/est$/, 'e'],
+    [/ly$/, ''], [/ily$/, 'y'], [/men$/, 'man'], [/eth$/, ''], [/est$/, ''], [/'d$/, ''],
+  ];
+  for (const [re, rep] of rules) if (re.test(w)) add(w.replace(re, rep));
+  return out;
+}
+
+async function offlineDefine(word: string) {
+  for (const l of lemmas(word)) {
+    const k = /^[a-z]/.test(l) ? l[0] : '_';
+    const d = await shard(k);
+    const senses = d?.[l];
+    if (senses?.length) return { word: l, senses };
+  }
+  return null;
+}
+
+function renderSenses(word: string, senses: Sense[], phon = '') {
+  const byPos = new Map<string, Sense[]>();
+  for (const s of senses) byPos.set(s[0], [...(byPos.get(s[0]) ?? []), s]);
+  const parts = [...byPos].map(([pos, ss]) => `<div class="def-pos">${escapeHtml(pos)}</div><ol>${ss
+    .map((d) => `<li>${escapeHtml(d[1])}${d[2] ? `<div class="def-ex">“${escapeHtml(d[2])}”</div>` : ''}</li>`).join('')}</ol>`);
+  return `<div class="def-word">${escapeHtml(word)} <span class="def-phon">${escapeHtml(phon)}</span></div>${parts.join('')}`;
+}
+
+/** A definition: the offline dictionary first, then the online one for anything it lacks. */
+export async function define(word: string): Promise<{ html: string; short: string; source: 'offline' | 'online' } | null> {
+  const off = await offlineDefine(word);
+  if (off) {
+    const s = off.senses[0];
+    return { html: renderSenses(off.word, off.senses), short: `${s[0]}: ${s[1]}`, source: 'offline' };
+  }
+  try {
+    const r = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.toLowerCase())}`);
+    if (!r.ok) return null;
+    const data = await r.json();
+    if (!Array.isArray(data) || !data.length) return null;
+    const e = data[0];
+    const phon = e.phonetic || e.phonetics?.find((p: any) => p.text)?.text || '';
+    const senses: Sense[] = (e.meanings || []).slice(0, 4).flatMap((m: any) => (m.definitions || []).slice(0, 3).map((d: any) => [m.partOfSpeech || '', d.definition, d.example] as Sense));
+    if (!senses.length) return null;
+    return { html: renderSenses(e.word, senses, phon), short: `${senses[0][0]}: ${senses[0][1]}`, source: 'online' };
+  } catch {
+    return null;
+  }
+}
+
+/** One-line definition for the quick-define popover. */
+export async function quickDefine(word: string) {
+  const off = await offlineDefine(word);
+  if (off) return { word: off.word, pos: off.senses[0][0], def: off.senses[0][1] };
+  const d = await define(word);
+  if (!d) return null;
+  const [pos, ...rest] = d.short.split(': ');
+  return { word, pos, def: rest.join(': ') };
 }
 
 async function wiki(term: string) {
@@ -38,6 +100,8 @@ async function translate(text: string, to: string) {
   return (d.responseData?.translatedText as string) || null;
 }
 
+export { saveVocab };
+
 export function lookupSheet(term: string, ctx: { context: string; bookId: string; bookTitle: string }) {
   const isWord = /^[\p{L}'’-]+$/u.test(term) && term.length < 40;
   const tabs = h('div', { class: 'tabs' });
@@ -51,6 +115,7 @@ export function lookupSheet(term: string, ctx: { context: string; bookId: string
         if (!d) body.replaceChildren(h('p', { class: 'muted' }, `No dictionary entry for “${term}”.`));
         else {
           body.innerHTML = d.html;
+          if (d.source === 'offline') body.appendChild(h('p', { class: 'muted small def-src' }, 'From WordNet® 3.1, Princeton University — works offline.'));
           saveVocab(term, ctx, d.short);
         }
       } else if (tab === 'wiki') {
@@ -67,7 +132,7 @@ export function lookupSheet(term: string, ctx: { context: string; bookId: string
         body.replaceChildren(h('div', { class: 'tr-row' }, h('span', { class: 'muted' }, 'English →'), sel), h('p', { class: 'tr-out' }, t ?? 'Translation unavailable.'));
       }
     } catch {
-      body.replaceChildren(h('p', { class: 'muted' }, 'You appear to be offline. Lookups need an internet connection.'));
+      body.replaceChildren(h('p', { class: 'muted' }, 'You appear to be offline. Wikipedia and translation need an internet connection.'));
     }
   };
   for (const [id, label, ok] of [['dict', 'Dictionary', isWord], ['wiki', 'Wikipedia', true], ['tr', 'Translate', true]] as const) {

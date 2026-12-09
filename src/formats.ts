@@ -81,12 +81,15 @@ function cleanStyle(style: string | null) {
   return out.join(';');
 }
 
-interface SanitizeCtx {
+export interface SanitizeCtx {
   path: string; // path of the chapter file inside the archive
   images: Map<string, string>; // archive path -> object URL
+  blobs?: boolean; // also keep images that are already blob: URLs (MOBI)
 }
 
-function sanitize(src: Node, ctx: SanitizeCtx, out: Node) {
+const OPS = 'http://www.idpf.org/2007/ops';
+
+export function sanitize(src: Node, ctx: SanitizeCtx, out: Node) {
   for (const child of Array.from(src.childNodes)) {
     if (child.nodeType === Node.TEXT_NODE || child.nodeType === Node.CDATA_SECTION_NODE) {
       out.appendChild(document.createTextNode(child.nodeValue ?? ''));
@@ -121,6 +124,9 @@ function sanitize(src: Node, ctx: SanitizeCtx, out: Node) {
     if (cls) node.className = cls.split(/\s+/).filter(Boolean).map((c) => 'x-' + c.replace(/[^\w-]/g, '')).join(' ');
     const style = cleanStyle(el.getAttribute('style'));
     if (style) node.setAttribute('style', style + (node.getAttribute('style') ? ';' + node.getAttribute('style') : ''));
+    // Footnote semantics (EPUB 3 epub:type), used for footnote pop-ups.
+    const et = el.getAttribute('epub:type') || el.getAttributeNS(OPS, 'type');
+    if (et) node.setAttribute('data-type', et);
     for (const a of ['lang', 'dir', 'colspan', 'rowspan', 'alt', 'title']) {
       const v = el.getAttribute(a) ?? (a === 'lang' ? el.getAttribute('xml:lang') : null);
       if (v) node.setAttribute(a, v);
@@ -128,7 +134,7 @@ function sanitize(src: Node, ctx: SanitizeCtx, out: Node) {
 
     if (tag === 'img') {
       const s = el.getAttribute('src');
-      const url = s ? ctx.images.get(splitHref(resolvePath(ctx.path, s))[0]) : undefined;
+      const url = s && ctx.blobs && s.startsWith('blob:') ? s : s ? ctx.images.get(splitHref(resolvePath(ctx.path, s))[0]) : undefined;
       if (!url) continue; // never load remote images
       (node as HTMLImageElement).src = url;
       node.setAttribute('loading', 'eager');
@@ -172,7 +178,7 @@ export function offsetOfNode(root: Node, target: Node): number {
   return off;
 }
 
-function finish(partial: Omit<ReflowBook, 'kind' | 'flatToc' | 'totalChars' | 'hrefIndex'> & { hrefIndex?: Map<string, number> }): ReflowBook {
+export function finish(partial: Omit<ReflowBook, 'kind' | 'flatToc' | 'totalChars' | 'hrefIndex'> & { hrefIndex?: Map<string, number> }): ReflowBook {
   let total = 0;
   for (const c of partial.chapters) {
     c.start = total;

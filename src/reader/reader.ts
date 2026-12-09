@@ -2,15 +2,18 @@
 // bookmarks, search, table of contents, X-Ray, read-aloud and stats.
 import { bookFile, loadReflow } from '../books';
 import { addReadingTime, db, uid, type Annotation, type BookMeta, type Position } from '../db';
-import { lookupSheet } from '../lookup';
-import { onSettings, persistQuietly, settings, update } from '../settings';
+import { lookupSheet, quickDefine } from '../lookup';
+import { haptic, keepAwake, shareText, volumeKeysTurnPages } from '../native';
+import { FONTS, THEMES, onSettings, persistQuietly, settings, update } from '../settings';
 import { settingsPanel } from '../settingsPanel';
 import { closeSheets, download, fmtMinutes, h, icon, iconBtn, sheet, toast } from '../ui';
 import type { Engine } from './engine';
 import { PageTurner, copySnap, rustle } from './flip';
 import { ReflowEngine } from './reflow';
 import { sentenceAround, textOffset } from './text';
+import { speaker } from './tts';
 import { xray } from './xray';
+import { Zoomer } from './zoom';
 
 /** Lets the router close the open book (e.g. on browser Back). */
 export const activeReader: { close: (() => void) | null } = { close: null };
@@ -36,6 +39,9 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
       const pdf = new PdfEngine(await openPdf(await blob.arrayBuffer()), stage, meta.title);
       await pdf.init();
       engine = pdf;
+    } else if (meta.format === 'cbz' || meta.format === 'cbr') {
+      const [{ openComic }, { ComicEngine }] = await Promise.all([import('../comic'), import('./comicEngine')]);
+      engine = new ComicEngine(await openComic(blob, meta.format), stage, meta.title);
     } else {
       const book = await loadReflow(meta, blob);
       engine = new ReflowEngine(book, stage, () => annotations);
@@ -51,7 +57,13 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
 
   const reflow = engine instanceof ReflowEngine ? engine : null;
   const turner = new PageTurner(stage, engine);
+  // Comics and PDFs zoom: pinch, or double-tap.
+  const zoomer = reflow ? null : new Zoomer(stage, () => (engine as unknown as { sheet: HTMLElement }).sheet);
+  const zoomBusy = () => !!zoomer && (zoomer.zoomed || performance.now() < zoomer.quietUntil);
   meta.lastOpened = Date.now();
+  meta.startedAt ??= Date.now();
+  if (settings.keepAwake) keepAwake(true);
+  volumeKeysTurnPages(settings.volumeKeys, (d) => turn(d));
 
   // ---------------------------------------------------------------- chrome
   const runningHead = h('div', { class: 'running-head' });
@@ -70,7 +82,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
       iconBtn('search', 'Search (/)', () => openSearch()),
       iconBtn('note', 'Notes & highlights', () => openNotes()),
       reflow ? iconBtn('xray', 'X-Ray', () => openXray()) : null,
-      reflow && 'speechSynthesis' in window ? ttsBtn : null,
+      reflow && speaker.available() ? ttsBtn : null,
       iconBtn('type', 'Display settings', () => sheet('Display', settingsPanel({ fixedLayout: !reflow }), { side: 'right' })),
       bookmarkBtn,
     ),
@@ -92,7 +104,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   // ---------------------------------------------------------------- state & footer
   let pageShownAt = performance.now();
   let saveTimer = 0;
-  const FOOTERS = ['location', 'page', 'chapterTime', 'bookTime', 'percent', 'none'] as const;
+  const FOOTERS = ['smart', 'location', 'page', 'chapterTime', 'bookTime', 'percent', 'none'] as const;
 
   function footerText() {
     const s = engine.stats();
@@ -100,6 +112,10 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
     const pct = Math.round(engine.progress() * 100);
     if (!reflow) return `Page ${s.page} of ${s.totalPages} · ${pct}%`;
     switch (settings.footer) {
+      case 'smart': {
+        const left = s.charsLeftChapter / cpm;
+        return `${left < 1 ? 'Chapter ends soon' : `${fmtMinutes(left)} left in chapter`} · ${pct}%`;
+      }
       case 'location': return `Location ${s.location} of ${s.totalLocations} · ${pct}%`;
       case 'page': return `Page ${s.page} of ${s.totalPages}`;
       case 'chapterTime': return `${fmtMinutes(s.charsLeftChapter / cpm)} left in chapter`;
@@ -166,6 +182,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
     try {
       // Turning again mid-animation: let the current page land quickly first.
       if (turner.busy) await turner.hurry();
+      zoomer?.reset();
       if (!engine.canStep(dir)) {
         if (dir === 1) showEndCard();
         else bounce(dir);
@@ -174,6 +191,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
       const anim = reducedMotion() ? 'none' : settings.anim;
       if (anim === 'none') {
         await engine.step(dir);
+        if (settings.haptics) haptic('light');
       } else {
         const oldSnap = engine.snapshot();
         const freeze = copySnap(oldSnap);
@@ -183,6 +201,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
         turner.begin(dir, oldSnap, engine.snapshot(), anim);
         freeze.remove();
         if (settings.sound) rustle();
+        if (settings.haptics) setTimeout(() => haptic('light'), anim === 'curl' || anim === 'flip' ? 380 : 160);
         void turner.animateTo(1, anim === 'curl' ? (engine.spread ? 820 : 680) : anim === 'flip' ? (engine.spread ? 780 : 620) : anim === 'slide' ? 440 : 320);
       }
       afterMove(dir);
@@ -239,6 +258,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   let trail: { x: number; t: number }[] = [];
   stage.addEventListener('pointermove', (e) => {
     if (!down || e.pointerId !== down.id || down.type === 'mouse') return;
+    if (!drag && zoomBusy()) return;
     const sr = stage.getBoundingClientRect();
     const local = { x: e.clientX - sr.left, y: e.clientY - sr.top };
     const now = performance.now();
@@ -299,6 +319,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
     const commit = v > 0.35 || (turner.progress > 0.3 && v > -0.2);
     if (commit) {
       if (settings.sound) rustle();
+      if (settings.haptics) haptic('light');
       // A fast flick lands faster.
       await turner.animateTo(1, Math.max(260, 560 - v * 160), false, true);
       afterMove(g.dir);
@@ -322,8 +343,8 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
     if (link && reflow) {
       e.preventDefault();
       if (link.dataset.external) {
-        if (confirm(`Open ${link.dataset.external} in a new tab?`)) window.open(link.dataset.external, '_blank', 'noopener');
-      } else {
+        if (confirm(`Open ${link.dataset.external} in your browser?`)) window.open(link.dataset.external, '_blank', 'noopener');
+      } else if (!showFootnote(link)) {
         const pos = reflow.resolveHref(link.dataset.href!);
         if (pos) jump(pos);
       }
@@ -338,15 +359,28 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
     if (popover.isConnected) return hidePopover();
     const rect = stage.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
-    if (x < 0.28) turn(-1);
-    else if (x > 0.72) turn(1);
-    else setChrome(!chromeOpen);
+    const act = () => {
+      if (zoomBusy()) {
+        // Zoomed in: the middle still shows the controls; the sides don't turn.
+        if (zoomer!.zoomed && x >= 0.28 && x <= 0.72) setChrome(!chromeOpen);
+        return;
+      }
+      if (x < 0.28) turn(-1);
+      else if (x > 0.72) turn(1);
+      else setChrome(!chromeOpen);
+    };
+    // Fixed pages wait a moment so a double-tap can zoom instead.
+    if (!zoomer) return act();
+    clearTimeout(tapTimer);
+    if (e.detail >= 2) return;
+    tapTimer = window.setTimeout(act, 240);
   });
+  let tapTimer = 0;
 
   stage.addEventListener('wheel', (e) => {
     if (Math.abs(e.deltaY) < 30 && Math.abs(e.deltaX) < 30) return;
     e.preventDefault();
-    if (turning || turner.busy) return;
+    if (turning || turner.busy || zoomer?.zoomed) return;
     turn((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) > 0 ? 1 : -1);
   }, { passive: false });
 
@@ -423,6 +457,101 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   };
   document.addEventListener('selectionchange', onSelChange);
 
+  // ---------------------------------------------------------------- footnotes
+  /** Show a footnote link's note in a pop-up. Returns false for ordinary links. */
+  function showFootnote(link: HTMLElement) {
+    if (!reflow) return false;
+    const href = link.dataset.href!;
+    const label = (link.textContent || '').trim();
+    const types = `${link.dataset.type || ''} ${link.closest('[data-type]')?.getAttribute('data-type') || ''}`;
+    const target = reflow.linkTarget(href);
+    if (!target) return false;
+    const noteTypes = /\b(footnote|endnote|rearnote|note)\b/;
+    const looksLikeRef = /noteref/.test(types) || !!link.closest('sup') || /^[\[(]?\s*(\d{1,3}|[*†‡§¶]|[a-z])\s*[\])]?$/i.test(label);
+    const isNote = noteTypes.test(target.dataset.type || '') || !!target.closest('[data-type~="footnote"],[data-type~="endnote"],[data-type~="rearnote"],[data-type~="footnotes"],[data-type~="endnotes"]');
+    if (!looksLikeRef && !isNote) return false;
+    // The note is the target itself, or the paragraph / list item around an anchor.
+    let note: HTMLElement = target;
+    if ((target.textContent || '').trim().length < 8 || /^(a|span|sup)$/i.test(target.tagName)) note = target.closest<HTMLElement>('aside,li,dd,p,div') ?? target;
+    const body = note.cloneNode(true) as HTMLElement;
+    body.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+    body.removeAttribute('id');
+    body.querySelectorAll('img').forEach((n) => n.remove());
+    // Drop the note's own back-link ("↩", or the note number pointing back to the text).
+    body.querySelectorAll<HTMLElement>('[data-href]').forEach((a) => {
+      const t = (a.textContent || '').trim();
+      if (/^[↩↑⮌^]|^back$|^return$/i.test(t) || t === label || /^\[?\d{1,3}\]?$/.test(t)) a.remove();
+    });
+    const text = (body.textContent || '').trim();
+    if (!text) return false;
+    popover.dataset.kind = 'note';
+    popover.replaceChildren(
+      h('div', { class: 'footnote-body' }, ...Array.from(body.childNodes)),
+      h('div', { class: 'footnote-actions' },
+        h('button', { class: 'pop-btn', onclick: () => { hidePopover(); const pos = reflow.resolveHref(href); if (pos) jump(pos); } }, 'Go to note'),
+        h('button', { class: 'pop-btn', onclick: () => hidePopover() }, 'Close')),
+    );
+    popover.classList.add('footnote');
+    placePopover(link.getBoundingClientRect());
+    return true;
+  }
+
+  // ---------------------------------------------------------------- quote cards
+  async function shareQuote(text: string) {
+    const t = THEMES[settings.theme] ?? THEMES.paper;
+    const W = 1080;
+    const H = 1350;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const g = c.getContext('2d')!;
+    g.fillStyle = t.bg;
+    g.fillRect(0, 0, W, H);
+    const fam = (FONTS[settings.font] ?? FONTS.literata).stack;
+    await document.fonts?.ready;
+    const quote = text.length > 600 ? text.slice(0, 600).replace(/\s+\S*$/, '') + '…' : text;
+    let size = 64;
+    let lines: string[] = [];
+    const wrap = () => {
+      g.font = `${size}px ${fam}`;
+      lines = [];
+      for (const para of quote.split(/\n+/)) {
+        let line = '';
+        for (const w of para.split(/\s+/)) {
+          const tryLine = line ? `${line} ${w}` : w;
+          if (g.measureText(tryLine).width > W - 220 && line) (lines.push(line), (line = w));
+          else line = tryLine;
+        }
+        if (line) lines.push(line);
+      }
+    };
+    for (wrap(); lines.length * size * 1.45 > H - 520 && size > 30; size -= 4) wrap();
+    const lh = size * 1.45;
+    let y = (H - lines.length * lh) / 2 - 40;
+    g.fillStyle = t.fg;
+    g.globalAlpha = 0.18;
+    g.font = `220px ${fam}`;
+    g.fillText('“', 90, y + 40);
+    g.globalAlpha = 1;
+    g.font = `${size}px ${fam}`;
+    g.textBaseline = 'top';
+    for (const l of lines) (g.fillText(l, 110, y), (y += lh));
+    g.globalAlpha = 0.7;
+    g.font = `italic 40px ${fam}`;
+    g.fillText(meta.title.length > 44 ? meta.title.slice(0, 44) + '…' : meta.title, 110, y + 60);
+    g.font = `36px ${fam}`;
+    g.fillText(meta.author, 110, y + 116);
+    g.globalAlpha = 0.35;
+    g.font = `28px system-ui, sans-serif`;
+    g.fillText('Quire', W - 190, H - 90);
+    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
+    const caption = `“${quote}”\n— ${meta.title}, ${meta.author}`;
+    if (!(await shareText(caption, meta.title, blob ?? undefined))) {
+      if (blob) download(`${meta.title.replace(/[^\w ]+/g, '').trim() || 'quote'} — quote.png`, blob, 'image/png');
+      else (navigator.clipboard?.writeText(caption), toast('Quote copied'));
+    }
+  }
+
   function context(start: number, end: number) {
     return sentenceAround(reflow!.book.chapters[reflow!.chapter].text, start, end);
   }
@@ -430,13 +559,25 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   function showSelectionMenu(info: { start: number; end: number; text: string; rect: DOMRect }) {
     popover.dataset.kind = 'sel';
     const oneWord = /^[\p{L}'’-]+$/u.test(info.text);
+    popover.classList.remove('footnote');
+    const def = oneWord && settings.quickDefine ? h('div', { class: 'pop-def' }, h('span', { class: 'muted' }, '…')) : null;
+    if (def) {
+      quickDefine(info.text).then((d) => {
+        if (!def.isConnected && popover.dataset.kind !== 'sel') return;
+        if (!d) return def.replaceChildren(h('span', { class: 'muted' }, 'No definition found offline.'));
+        def.replaceChildren(h('strong', null, d.word), ' ', h('em', null, d.pos), ' ', d.def.length > 160 ? d.def.slice(0, 160) + '…' : d.def);
+        placePopover(info.rect);
+      });
+    }
     popover.replaceChildren(
+      ...(def ? [def] : []),
       h('div', { class: 'swatches' }, ...COLORS.map((c) => h('button', { class: `swatch sw-${c}`, 'aria-label': `Highlight ${c}`, onclick: () => addHighlight(info, c) }))),
       h('span', { class: 'sep' }),
       h('button', { class: 'pop-btn', onclick: () => addHighlight(info, 'yellow', true) }, icon('note', 17), 'Note'),
       h('button', { class: 'pop-btn', onclick: () => (clearSelection(), lookupSheet(info.text, { context: context(info.start, info.end), bookId: meta.id, bookTitle: meta.title })) }, icon(oneWord ? 'book' : 'globe', 17), oneWord ? 'Define' : 'Look up'),
       h('button', { class: 'pop-btn', onclick: () => (navigator.clipboard?.writeText(info.text), clearSelection(), toast('Copied')) }, icon('copy', 17), 'Copy'),
       h('button', { class: 'pop-btn', onclick: () => (clearSelection(), openSearch(info.text)) }, icon('search', 17), 'Search'),
+      ...(oneWord ? [] : [h('button', { class: 'pop-btn', onclick: () => (clearSelection(), shareQuote(info.text)) }, icon('share', 17), 'Share')]),
     );
     placePopover(info.rect);
   }
@@ -452,11 +593,13 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
 
   function showHighlightMenu(a: Annotation, rect: DOMRect) {
     popover.dataset.kind = 'hl';
+    popover.classList.remove('footnote');
     popover.replaceChildren(
       h('div', { class: 'swatches' }, ...COLORS.map((c) => h('button', { class: `swatch sw-${c} ${a.color === c ? 'on' : ''}`, 'aria-label': c, onclick: async () => ((a.color = c), await db.put('annotations', a), reflow!.refreshMarks(), hidePopover()) }))),
       h('span', { class: 'sep' }),
       h('button', { class: 'pop-btn', onclick: () => (hidePopover(), editNote(a)) }, icon('note', 17), a.note ? 'Edit note' : 'Note'),
       h('button', { class: 'pop-btn', onclick: () => (navigator.clipboard?.writeText(a.text), hidePopover(), toast('Copied')) }, icon('copy', 17), 'Copy'),
+      h('button', { class: 'pop-btn', onclick: () => (hidePopover(), shareQuote(a.text)) }, icon('share', 17), 'Share'),
       h('button', { class: 'pop-btn', onclick: () => removeAnnotation(a) }, icon('trash', 17), 'Remove'),
     );
     if (a.note) popover.prepend(h('div', { class: 'pop-note' }, a.note));
@@ -575,6 +718,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
             a.note ? h('span', { class: 'note-note' }, a.note) : null),
           h('div', { class: 'note-actions' },
             a.kind === 'highlight' ? iconBtn('note', 'Edit note', () => editNote(a)) : null,
+            a.kind === 'highlight' ? iconBtn('share', 'Share as a quote card', () => shareQuote(a.text)) : null,
             iconBtn('trash', 'Delete', async () => (await removeAnnotation(a), render()))),
         )) : [h('p', { class: 'muted' }, 'Select text to highlight it, or press the bookmark icon to mark a page.')]),
       );
@@ -612,67 +756,172 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   // ---------------------------------------------------------------- read aloud
   let speaking = false;
   let utterGen = 0;
+  let sleepAt = 0; // ms timestamp, 0 = off; -1 = end of chapter
+  let sleepTimer = 0;
+  let ttsChapter = -1;
+  const RATES = [0.8, 1, 1.2, 1.4, 1.7, 2];
+  const SLEEPS: [number, string][] = [[0, 'Off'], [15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour'], [-1, 'End of chapter']];
+  const rateBtn = h('button', { class: 'tts-chip', onclick: () => cycleRate() });
+  const sleepBtn = h('button', { class: 'tts-chip', onclick: () => cycleSleep() }, icon('timer', 16), h('span'));
+  const ttsBar = h('div', { class: 'tts-bar', hidden: true },
+    iconBtn('pause', 'Stop reading aloud', () => stopTts()),
+    h('span', { class: 'tts-label' }, 'Reading aloud'),
+    rateBtn, sleepBtn);
+  el.appendChild(ttsBar);
+  const hl = (globalThis as any).CSS?.highlights as Map<string, unknown> | undefined;
+  const HighlightCtor = (globalThis as any).Highlight as (new (...r: Range[]) => unknown) | undefined;
+  const clearSpeechMarks = () => (hl?.delete('tts-word'), hl?.delete('tts-sentence'));
+
+  function renderTtsBar() {
+    rateBtn.textContent = `${settings.ttsRate}×`;
+    const label = sleepAt === -1 ? 'Chapter' : sleepAt ? `${Math.max(1, Math.round((sleepAt - Date.now()) / 60000))}m` : '';
+    (sleepBtn.lastChild as HTMLElement).textContent = label;
+    sleepBtn.classList.toggle('on', !!sleepAt);
+  }
+  function cycleRate() {
+    const i = RATES.indexOf(settings.ttsRate);
+    persistQuietly({ ttsRate: RATES[(i + 1) % RATES.length] });
+    renderTtsBar();
+    // Restart the current sentence at the new speed.
+    if (speaking) speakFrom(lastSentence ?? engine.position());
+  }
+  function cycleSleep() {
+    const cur = sleepAt === -1 ? -1 : sleepAt ? SLEEPS.findIndex(([m]) => m > 0 && sleepAt - Date.now() <= m * 60000) : 0;
+    const [m, label] = SLEEPS[(Math.max(0, cur) + 1) % SLEEPS.length];
+    clearTimeout(sleepTimer);
+    sleepAt = m === -1 ? -1 : m ? Date.now() + m * 60000 : 0;
+    ttsChapter = engine.position().chapter;
+    if (m > 0) sleepTimer = window.setTimeout(() => (stopTts(), toast('Sleep timer — stopped reading.')), m * 60000);
+    toast(m ? `Sleep timer: ${label}` : 'Sleep timer off');
+    renderTtsBar();
+  }
+  const barTick = window.setInterval(() => speaking && sleepAt > 0 && renderTtsBar(), 30000);
+
   function toggleTts() {
     if (speaking) return stopTts();
     speaking = true;
     ttsBtn.classList.add('active');
     ttsBtn.replaceChildren(icon('pause'));
-    speakFrom(engine.position());
+    ttsBar.hidden = false;
+    renderTtsBar();
+    if (settings.keepAwake) keepAwake(true);
+    // Start at the selection if there is one, else at the top of the page.
+    const info = selectionInfo();
+    clearSelection();
+    speakFrom(info ? { chapter: reflow!.chapter, offset: info.start } : engine.position());
   }
   function stopTts() {
+    if (!speaking) return;
     speaking = false;
     utterGen++;
-    speechSynthesis.cancel();
+    speaker.stop();
+    clearTimeout(sleepTimer);
+    sleepAt = 0;
+    clearSpeechMarks();
     ttsBtn.classList.remove('active');
     ttsBtn.replaceChildren(icon('speak'));
+    ttsBar.hidden = true;
+    // Remember where speech stopped so reading picks up there.
+    if (lastSentence) persist();
+  }
+  let lastSentence: Position | null = null;
+  let following = false;
+  async function followTo(offset: number, chapter: number) {
+    if (following || !reflow || reflow.chapter !== chapter) return;
+    following = true;
+    try {
+      while (offset >= reflow.pageRange()[1] && engine.canStep(1) && reflow.chapter === chapter) {
+        if (settings.anim !== 'none' && !reducedMotion() && !document.hidden) await turn(1);
+        else (await engine.step(1), afterMove(1));
+      }
+    } finally {
+      following = false;
+    }
   }
   function speakFrom(pos: Position) {
     if (!reflow || !speaking) return;
     const gen = ++utterGen;
-    const text = reflow.book.chapters[pos.chapter].text;
+    speaker.stop();
+    const chapter = pos.chapter;
+    const text = reflow.book.chapters[chapter].text;
     // Speak sentence by sentence so the page can follow along.
-    const re = /[^.!?…]+[.!?…]+["'”’)]*\s*|[^.!?…]+$/g;
+    const re = /[^.!?…]+[.!?…]+["'”’)\]]*\s*|[^.!?…]+$/g;
     re.lastIndex = pos.offset;
     const next = async () => {
       if (gen !== utterGen || !speaking) return;
-      const start = re.lastIndex;
       const m = re.exec(text);
       if (!m || !m[0].trim()) {
+        if (sleepAt === -1) return (stopTts(), toast('Sleep timer — end of chapter.'));
         if (reflow.chapter < reflow.book.chapters.length - 1) {
-          await engine.goTo({ chapter: reflow.chapter + 1, offset: 0 });
+          await engine.goTo({ chapter: chapter + 1, offset: 0 });
           afterMove(1);
           return speakFrom(engine.position());
         }
         return stopTts();
       }
-      // Follow along: turn the page when the sentence starts beyond it.
-      while (reflow.chapter === pos.chapter && start >= reflow.pageRange()[1] && engine.canStep(1)) {
-        await engine.step(1);
-        afterMove(1);
+      const lead = m[0].length - m[0].trimStart().length;
+      const start = m.index + lead;
+      const sentence = m[0].trim();
+      lastSentence = { chapter, offset: start };
+      await followTo(start, chapter);
+      if (gen !== utterGen) return;
+      if (hl && HighlightCtor) {
+        const r = reflow.rangeFor(start, start + sentence.length);
+        if (r) hl.set('tts-sentence', new HighlightCtor(r));
       }
-      const u = new SpeechSynthesisUtterance(m[0].trim());
-      u.lang = reflow.book.language || 'en';
-      u.rate = 1;
-      u.onend = () => next();
-      u.onerror = () => stopTts();
-      speechSynthesis.speak(u);
+      await speaker.speak(sentence, {
+        lang: reflow.book.language || 'en',
+        rate: settings.ttsRate,
+        voice: settings.ttsVoice || undefined,
+        onWord: (i, len) => {
+          if (gen !== utterGen) return;
+          const at = start + i;
+          if (at >= reflow.pageRange()[1]) void followTo(at, chapter);
+          if (hl && HighlightCtor) {
+            const r = reflow.rangeFor(at, at + len);
+            if (r) hl.set('tts-word', new HighlightCtor(r));
+          }
+        },
+      });
+      hl?.delete('tts-word');
+      next();
     };
-    speechSynthesis.cancel();
     next();
   }
 
   // ---------------------------------------------------------------- end of book
   function showEndCard() {
     if (el.querySelector('.end-card')) return;
+    const first = !meta.finished;
     meta.finished = true;
     meta.progress = 1;
+    meta.finishedAt ??= Date.now();
     db.put('books', meta);
+    if (first && settings.haptics) haptic('medium');
+    const hls = annotations.filter((a) => a.kind === 'highlight').length;
+    const notes = annotations.filter((a) => a.note).length;
+    const days = meta.startedAt ? Math.max(1, Math.round((meta.finishedAt - meta.startedAt) / 86400000)) : 0;
+    const stat = (v: string, l: string) => h('div', { class: 'end-stat' }, h('strong', null, v), h('span', null, l));
+    const stars = h('div', { class: 'stars', role: 'radiogroup', 'aria-label': 'Your rating' });
+    const renderStars = () => stars.replaceChildren(...[1, 2, 3, 4, 5].map((n) =>
+      h('button', { class: (meta.rating ?? 0) >= n ? 'on' : '', 'aria-label': `${n} star${n > 1 ? 's' : ''}`, onclick: () => ((meta.rating = n), db.put('books', meta), renderStars(), settings.haptics && haptic('select')) }, icon('star', 26))));
+    renderStars();
+    const author = meta.author && meta.author !== 'Unknown' ? meta.author : '';
     const card = h('div', { class: 'end-card' },
       h('div', { class: 'end-mark' }, icon('sparkle', 28)),
       h('h2', null, 'The end.'),
       h('p', null, `You finished `, h('em', null, meta.title), '.'),
-      h('div', { class: 'dialog-actions' },
+      h('div', { class: 'end-stats' },
+        stat(fmtMinutes((meta.readingMs ?? 0) / 60000) || '—', 'reading'),
+        days ? stat(String(days), days === 1 ? 'day' : 'days') : null,
+        reflow ? stat(String(hls), hls === 1 ? 'highlight' : 'highlights') : null,
+        notes ? stat(String(notes), notes === 1 ? 'note' : 'notes') : null),
+      h('p', { class: 'muted small' }, 'How was it?'),
+      stars,
+      h('div', { class: 'dialog-actions wrap' },
         h('button', { class: 'btn ghost', onclick: () => card.remove() }, 'Stay here'),
+        hls ? h('button', { class: 'btn ghost', onclick: () => exportNotes() }, 'Export highlights') : null,
+        author ? h('button', { class: 'btn ghost', onclick: () => { localStorage.setItem('quire.discoverSearch', author); exit(); location.hash = '#/discover'; } }, `More by ${author.split(',')[0]}`) : null,
         h('button', { class: 'btn', onclick: () => exit() }, 'Back to library')),
     );
     el.appendChild(card);
@@ -709,7 +958,14 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   };
   const LAYOUT_KEYS = ['font', 'fontSize', 'lineHeight', 'margin', 'justify', 'hyphenate', 'paraSpacing', 'layout'] as const;
   let lastLayoutSig = LAYOUT_KEYS.map((k) => settings[k]).join('|');
+  let lastDevice = `${settings.keepAwake}|${settings.volumeKeys}`;
   const offSettings = onSettings(() => {
+    const dev = `${settings.keepAwake}|${settings.volumeKeys}`;
+    if (dev !== lastDevice) {
+      lastDevice = dev;
+      keepAwake(settings.keepAwake);
+      volumeKeysTurnPages(settings.volumeKeys, (d) => turn(d));
+    }
     const sig = LAYOUT_KEYS.map((k) => settings[k]).join('|');
     if (sig !== lastLayoutSig) {
       lastLayoutSig = sig;
@@ -717,6 +973,9 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
     }
     refresh();
   });
+  // Coming back to the app: take the wake lock again.
+  const onVisible = () => !document.hidden && settings.keepAwake && keepAwake(true);
+  document.addEventListener('visibilitychange', onVisible);
   const ro = new ResizeObserver(relayout);
   ro.observe(stage);
 
@@ -726,7 +985,12 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
     exited = true;
     activeReader.close = null;
     stopTts();
+    speaker.stop();
     clearInterval(ticker);
+    clearInterval(barTick);
+    keepAwake(false);
+    volumeKeysTurnPages(false);
+    document.removeEventListener('visibilitychange', onVisible);
     clearTimeout(saveTimer);
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('selectionchange', onSelChange);

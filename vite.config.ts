@@ -1,9 +1,22 @@
 import { defineConfig } from 'vite';
+// @ts-ignore plain JS module shared with server.mjs
+import { handleProxy } from './proxy.mjs';
 
-// Project Gutenberg book files are not served with CORS headers, so the
-// in-app store downloads them through this proxy (server.mjs does the same
-// job in production).
+// Some book sites send no CORS headers, so the browser build fetches them
+// through a small allow-listed proxy (server.mjs does the same in production;
+// the phone app fetches natively and needs neither).
 export default defineConfig({
+  plugins: [
+    {
+      name: 'quire-proxy',
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => (req.url?.startsWith('/proxy?') ? handleProxy(req, res) : next()));
+      },
+      configurePreviewServer(server) {
+        server.middlewares.use((req, res, next) => (req.url?.startsWith('/proxy?') ? handleProxy(req, res) : next()));
+      },
+    },
+  ],
   server: {
     proxy: {
       '/gutenberg': {

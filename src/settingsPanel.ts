@@ -92,6 +92,7 @@ export function settingsPanel(opts: { fixedLayout?: boolean } = {}) {
       alignSeg(),
       toggle('Hyphenation', 'hyphenate'),
       toggle('Space between paragraphs', 'paraSpacing'),
+      toggle('Drop caps at chapter openings', 'dropCaps'),
     ),
     h('section', null,
       h('h3', null, 'Pages'),

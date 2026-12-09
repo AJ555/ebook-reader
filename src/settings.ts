@@ -34,6 +34,7 @@ export interface Settings {
   ttsRate: number;
   ttsVoice: string; // voice name ('' = default)
   quickDefine: boolean; // show a definition when a single word is selected
+  dropCaps: boolean; // a large first letter at chapter openings
 }
 
 export const THEMES: Record<ThemeId, { name: string; bg: string; fg: string; dark: boolean }> = {
@@ -89,6 +90,7 @@ const DEFAULTS: Settings = {
   ttsRate: 1,
   ttsVoice: '',
   quickDefine: true,
+  dropCaps: true,
 };
 
 const KEY = 'quire.settings';

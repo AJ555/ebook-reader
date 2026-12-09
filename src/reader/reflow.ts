@@ -77,6 +77,7 @@ export class ReflowEngine implements Engine {
     this.flow.classList.toggle('justify', s.justify);
     this.flow.classList.toggle('hyphens', s.hyphenate);
     this.flow.classList.toggle('para-space', s.paraSpacing);
+    this.flow.classList.toggle('dropcaps', s.dropCaps);
     this.sheet.classList.toggle('spread', this.spread);
     this.step_ = vw + gap;
   }

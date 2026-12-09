@@ -902,6 +902,35 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   const CPS = 14.5; // characters spoken per second at 1×, for time estimates
   const rateBtn = h('button', { class: 'tts-chip', title: 'Speed', onclick: () => cycleRate() });
   const sleepBtn = h('button', { class: 'tts-chip', title: 'Sleep timer', onclick: () => cycleSleep() }, icon('timer', 16), h('span'));
+  const voiceBtn = h('button', { class: 'tts-chip voice-chip', title: 'Voice', onclick: () => openVoices() }, icon('speak', 16), h('span', null, 'Voice'));
+  const voiceLang = () => reflow?.book.language || 'en';
+  async function openVoices() {
+    const voices = await speaker.voices(voiceLang());
+    const list = h('div', { class: 'voice-list' });
+    const pick = (id: string) => {
+      persistQuietly({ ttsVoice: id });
+      render();
+      renderVoiceChip(voices);
+      // Hear the new voice straight away.
+      if (speaking) speakFrom(lastSentence ?? engine.position());
+    };
+    const row = (id: string, name: string, sub: string) => h('button', { class: `voice-row ${settings.ttsVoice === id ? 'on' : ''}`, onclick: () => pick(id) },
+      h('span', { class: 'voice-dot' }), h('span', { class: 'voice-name' }, name, h('small', null, sub)));
+    const render = () => list.replaceChildren(
+      row('', 'Phone default', 'The voice set in your phone’s text-to-speech settings'),
+      ...voices.map((v) => row(v.id, v.name, /online/i.test(v.name) ? 'Needs internet' : 'Works offline')));
+    render();
+    sheet('Voice', h('div', null,
+      voices.length ? null : h('p', { class: 'muted small' }, 'No other voices for this book’s language were found. Install more in your phone’s text-to-speech settings.'),
+      list), { side: 'bottom' });
+  }
+  function renderVoiceChip(voices?: { id: string; name: string }[]) {
+    const label = voiceBtn.lastChild as HTMLElement;
+    if (!settings.ttsVoice) return (label.textContent = 'Voice');
+    const set = (vs: { id: string; name: string }[]) => (label.textContent = (vs.find((v) => v.id === settings.ttsVoice)?.name ?? 'Voice').replace(/\s*\(online\)/i, '').slice(0, 18));
+    if (voices) set(voices);
+    else void speaker.voices(voiceLang()).then(set);
+  }
   const hl = (globalThis as any).CSS?.highlights as Map<string, unknown> | undefined;
   const HighlightCtor = (globalThis as any).Highlight as (new (...r: Range[]) => unknown) | undefined;
   const clearSpeechMarks = () => (hl?.delete('tts-word'), hl?.delete('tts-sentence'));
@@ -943,7 +972,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
         iconBtn('skipNext', 'Next chapter', () => skipChapter(1)))),
     h('div', { class: 'player-meta' }, h('h2', null, meta.title), h('p', { class: 'muted' }, meta.author), pChapter),
     h('div', { class: 'player-scrub' }, pScrub, h('div', { class: 'player-times' }, tElapsed, tLeft)),
-    h('div', { class: 'player-chips' }, rateBtn, sleepBtn));
+    h('div', { class: 'player-chips' }, rateBtn, voiceBtn, sleepBtn));
   el.append(mini, player);
 
   pScrub.addEventListener('input', () => {
@@ -1100,6 +1129,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   }
   function openPlayer() {
     renderPlayer();
+    renderVoiceChip();
     player.hidden = false;
     requestAnimationFrame(() => player.classList.add('open'));
   }

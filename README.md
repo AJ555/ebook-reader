@@ -1,6 +1,6 @@
 # Quire
 
-A calm, minimal ebook reader built to be easy on the eyes, with real 3D page turns.
+A calm, minimal ebook reader built to be easy on the eyes, with page turns that fold like paper under your finger.
 
 Quire runs in any modern browser and can be installed as an app (PWA). Your books, highlights and reading history stay on your device in IndexedDB. Nothing is uploaded.
 
@@ -21,7 +21,7 @@ Use `npm run dev` or `npm start` rather than opening `dist/` as plain static fil
 
 **Reading**
 - Paginated EPUB, PDF, TXT and HTML, laid out as one page or a two-page spread (picked automatically for wide screens)
-- Page turns: **Book** (a 3D page curl with moving shadows that follows your finger when you swipe), **Slide**, **Fade** or **None**, plus an optional synthesised paper sound
+- Page turns: **Curl** (the default: grab the page anywhere, at a corner, an edge or the middle, and it folds along a line that follows your finger, with a shaded flap, the next page or the paper's back showing on it, and soft shadows; with a mouse, drag a page by its outer edge), **Book** (a bending 3D leaf on a hinge), **Slide**, **Fade** or **None**, plus an optional synthesised paper sound
 - Turn pages by tapping the left or right side, swiping, scrolling, or with ← → / Space / PageUp / PageDown
 - Kindle-style footer that cycles between location, page, time left in chapter, time left in book and percent. The time estimates learn your reading speed
 - Table of contents, a scrubber to jump anywhere, a "back to where you were" chip, and links inside the book that work
@@ -89,7 +89,8 @@ src/
     reader.ts        reading screen: gestures, highlights, panels, read-aloud, stats
     reflow.ts        CSS multi-column paginator with character-offset positions
     pdf.ts           pdf.js engine
-    flip.ts          page-turn animation engine (3D curl, slide, fade)
+    flip.ts          page-turn animation engine (book, slide, fade; hosts the curl)
+    curl.ts          the finger-following paper fold
     text.ts          mapping between DOM ranges and text offsets
     xray.ts          recurring-term analysis
 server.mjs           production static server and Gutenberg proxy

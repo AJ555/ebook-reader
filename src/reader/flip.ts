@@ -7,6 +7,7 @@
 // paper curves the way a real page does. Each strip is shaded from its angle,
 // with gradients blended across neighbours so the curve reads as smooth.
 import type { TurnAnim } from '../settings';
+import { Curl, type Pt } from './curl';
 
 export interface Snapshotter {
   /** A static copy of what the reader currently shows (full stage size). */
@@ -87,13 +88,14 @@ export class PageTurner {
   private settle: ((done: boolean) => void) | null = null;
   private geom = { W: 0, spine: 0, leafW: 0 };
   private widths: number[] = [];
+  private curl: Curl | null = null;
   progress = 0;
   busy = false;
 
   constructor(private stage: HTMLElement, private src: Snapshotter) {}
 
   /** Call with the old snapshot taken *before* the engine moved, and after it moved. */
-  begin(dir: Dir, oldA: HTMLElement, newA: HTMLElement, anim: TurnAnim) {
+  begin(dir: Dir, oldA: HTMLElement, newA: HTMLElement, anim: TurnAnim, grab: Pt | null = null) {
     this.cancelNow();
     this.dir = dir;
     this.anim = anim;
@@ -109,6 +111,23 @@ export class PageTurner {
     this.container = container;
     this.cast = div('flip-cast');
     this.underShade = div('flip-under-shade');
+
+    if (anim === 'curl') {
+      const H = Math.round(this.stage.getBoundingClientRect().height);
+      // The page underneath where the engine's own render isn't the right one.
+      if (spread) {
+        if (dir === 1) container.appendChild(windowOnto(copySnap(oldA), 0, spine, 0, W));
+        else container.appendChild(windowOnto(copySnap(oldA), spine, leafW, -spine, W));
+      } else if (dir === -1) {
+        container.appendChild(windowOnto(copySnap(oldA), 0, W, 0, W));
+      }
+      const pageA = dir === 1 ? oldA : newA;
+      const pageB = dir === 1 ? newA : oldA;
+      this.curl = new Curl(container, W, H, spread, dir, pageA, spread ? pageB : copySnap(pageA), grab);
+      this.stage.appendChild(container);
+      this.setProgress(0);
+      return;
+    }
 
     if (anim !== 'flip') {
       // slide / fade: one flat sheet moving over the page.
@@ -184,6 +203,11 @@ export class PageTurner {
   /** p: 0 = turn not started, 1 = turn complete. */
   setProgress(p: number) {
     this.progress = p = Math.max(0, Math.min(1, p));
+    if (this.curl) {
+      this.curl.setProgress(p);
+      this.progress = this.curl.progress;
+      return;
+    }
     if (!this.container || !this.root) return;
     const fwd = this.dir === 1;
     const { W, spine, leafW } = this.geom;
@@ -259,6 +283,17 @@ export class PageTurner {
     this.underShade!.style.opacity = String(0.1 * lift);
   }
 
+  /** Curl only: the finger is at `p` (stage coordinates). */
+  follow(p: Pt) {
+    if (!this.curl) return;
+    this.curl.follow(p);
+    this.progress = this.curl.progress;
+  }
+
+  get following() {
+    return !!this.curl;
+  }
+
   /** Animate from current progress to 1 (commit) or 0 (cancel). */
   animateTo(target: 0 | 1, duration = 600, keep = false, release = false): Promise<boolean> {
     cancelAnimationFrame(this.raf);
@@ -268,11 +303,15 @@ export class PageTurner {
     const ms = Math.max(110, duration * (release ? Math.sqrt(dist) : dist));
     const ease = release || from > 0.02 ? EASE_RELEASE : EASE_TURN;
     const t0 = performance.now();
+    const curlTo = this.curl?.planTo(target);
     return new Promise((resolve) => {
       this.settle = resolve;
       const step = (now: number) => {
         const k = Math.min(1, (now - t0) / ms);
-        this.setProgress(from + (target - from) * ease(k));
+        if (curlTo && this.curl) {
+          curlTo(ease(k));
+          this.progress = this.curl.progress;
+        } else this.setProgress(from + (target - from) * ease(k));
         if (k < 1) this.raf = requestAnimationFrame(step);
         else {
           this.settle = null;
@@ -298,6 +337,7 @@ export class PageTurner {
     this.container?.remove();
     this.container = this.root = this.cast = this.underShade = null;
     this.strips = [];
+    this.curl = null;
     this.busy = false;
   }
 

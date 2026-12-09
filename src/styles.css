@@ -538,6 +538,15 @@ mark.flash { background: color-mix(in oklab, var(--accent) 35%, transparent); co
 .flip-under-shade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
 .flip-cast { position: absolute; top: 0; bottom: 0; left: 0; width: 0; opacity: 0; background: linear-gradient(90deg, rgb(0 0 0 / 0.26), rgb(0 0 0 / 0.07) 22%, transparent 55%); }
 [data-theme='dusk'] .flip-cast, [data-theme='night'] .flip-cast { background: linear-gradient(90deg, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.18) 22%, transparent 55%); }
+.flip-layer.anim-curl { transform-style: flat; }
+.curl-wrap { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.curl-wrap > .flip-snap { background: var(--bg); }
+.curl-snap { transform-origin: 0 0; }
+.curl-shadow { background: #000; }
+.curl-flap { background: var(--bg); overflow: hidden; }
+.curl-flap.paper { background: color-mix(in oklab, var(--bg) 94%, var(--fg)); }
+.curl-flap .ghost { opacity: 0.09; background: transparent; }
+.curl-band { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

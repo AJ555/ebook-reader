@@ -2,7 +2,7 @@
 
 export type ThemeId = 'paper' | 'sepia' | 'sage' | 'dusk' | 'night';
 export type FontId = 'literata' | 'garamond' | 'fraunces' | 'atkinson' | 'inter' | 'publisher';
-export type TurnAnim = 'flip' | 'slide' | 'fade' | 'none';
+export type TurnAnim = 'curl' | 'flip' | 'slide' | 'fade' | 'none';
 export type Layout = 'auto' | 'single' | 'spread';
 export type FooterMode = 'location' | 'page' | 'chapterTime' | 'bookTime' | 'percent' | 'none';
 
@@ -55,7 +55,7 @@ const DEFAULTS: Settings = {
   hyphenate: true,
   paraSpacing: false,
   layout: 'auto',
-  anim: 'flip',
+  anim: 'curl',
   sound: false,
   warmth: 10,
   dim: 0,
@@ -69,7 +69,10 @@ const KEY = 'quire.settings';
 type Listener = (s: Settings) => void;
 const listeners = new Set<Listener>();
 
-export const settings: Settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+const stored = JSON.parse(localStorage.getItem(KEY) || '{}');
+// v2 introduced the Curl turn; readers who were on the old default move to it.
+if ((stored.v ?? 1) < 2 && stored.anim === 'flip') stored.anim = 'curl';
+export const settings: Settings & { v: number } = { ...DEFAULTS, ...stored, v: 2 };
 
 export function update(patch: Partial<Settings>) {
   Object.assign(settings, patch);

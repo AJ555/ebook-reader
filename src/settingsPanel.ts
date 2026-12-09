@@ -95,7 +95,7 @@ export function settingsPanel(opts: { fixedLayout?: boolean } = {}) {
     h('section', null,
       h('h3', null, 'Pages'),
       opts.fixedLayout ? null : seg<Layout>('Layout', 'layout', [['auto', 'Auto'], ['single', 'Single'], ['spread', 'Two pages']]),
-      seg<TurnAnim>('Page turn', 'anim', [['flip', 'Book'], ['slide', 'Slide'], ['fade', 'Fade'], ['none', 'None']]),
+      seg<TurnAnim>('Page turn', 'anim', [['curl', 'Curl'], ['flip', 'Book'], ['slide', 'Slide'], ['fade', 'Fade'], ['none', 'None']]),
       toggle('Page-turn sound', 'sound'),
     ),
   );

@@ -183,7 +183,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
         turner.begin(dir, oldSnap, engine.snapshot(), anim);
         freeze.remove();
         if (settings.sound) rustle();
-        void turner.animateTo(1, anim === 'flip' ? (engine.spread ? 780 : 620) : anim === 'slide' ? 440 : 320);
+        void turner.animateTo(1, anim === 'curl' ? (engine.spread ? 820 : 680) : anim === 'flip' ? (engine.spread ? 780 : 620) : anim === 'slide' ? 440 : 320);
       }
       afterMove(dir);
     } finally {
@@ -218,9 +218,20 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   let drag: { dir: 1 | -1; started: boolean; ready: Promise<void> | null; cancelled: boolean } | null = null;
   let suppressClick = false;
 
+  // With a mouse, pages are dragged by their outer edges (elsewhere a drag selects text).
+  const EDGE_GRAB = 56;
+  const atEdge = (x: number) => {
+    const r = stage.getBoundingClientRect();
+    return x - r.left < EDGE_GRAB || r.right - x < EDGE_GRAB;
+  };
   stage.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
-    down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, type: e.pointerType };
+    let type = e.pointerType;
+    if (type === 'mouse' && settings.anim !== 'none' && atEdge(e.clientX) && !(e.target as HTMLElement).closest('a,button,[data-href]')) {
+      e.preventDefault(); // no text selection while dragging the page
+      type = 'mouse-edge';
+    }
+    down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, type };
     drag = null;
     trail = [{ x: e.clientX, t: performance.now() }];
   });
@@ -228,15 +239,20 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   let trail: { x: number; t: number }[] = [];
   stage.addEventListener('pointermove', (e) => {
     if (!down || e.pointerId !== down.id || down.type === 'mouse') return;
+    const sr = stage.getBoundingClientRect();
+    const local = { x: e.clientX - sr.left, y: e.clientY - sr.top };
     const now = performance.now();
     trail.push({ x: e.clientX, t: now });
     while (trail.length > 2 && now - trail[0].t > 90) trail.shift();
     const dx = e.clientX - down.x;
     const dy = e.clientY - down.y;
-    if (!drag && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.3 && !hasSelection()) {
+    const curl = settings.anim === 'curl' && !reducedMotion();
+    // A curl can be pulled diagonally from a corner, so allow steeper drags.
+    if (!drag && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * (curl ? 0.7 : 1.3) && !hasSelection()) {
       const dir: 1 | -1 = dx < 0 ? 1 : -1;
       if (!engine.canStep(dir) || turning) return;
       const anim = reducedMotion() ? 'fade' : settings.anim === 'none' ? 'slide' : settings.anim;
+      const grab = { x: down.x - sr.left, y: down.y - sr.top };
       drag = { dir, started: true, ready: null, cancelled: false };
       turning = true;
       if (turner.busy) turner.cancelNow();
@@ -245,7 +261,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
       freeze.classList.add('flip-freeze');
       stage.appendChild(freeze);
       drag.ready = engine.step(dir).then(() => {
-        turner.begin(dir, oldSnap, engine.snapshot(), anim);
+        turner.begin(dir, oldSnap, engine.snapshot(), anim, grab);
         freeze.remove();
       });
       try {
@@ -255,7 +271,9 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
       }
     }
     if (drag && !turner.busy) return;
-    if (drag) {
+    if (drag && turner.following) {
+      turner.follow(local);
+    } else if (drag) {
       const leafW = stage.clientWidth * (engine.spread ? 0.5 : 1);
       const d = Math.sign(dx) === -drag.dir ? Math.abs(dx) : 0;
       // For the book animation the page's free edge follows the finger exactly.

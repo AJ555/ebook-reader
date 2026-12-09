@@ -315,8 +315,39 @@ export class ReflowEngine implements Engine {
     return this.chapterNode ? rangeFor(this.chapterNode, start, end) : null;
   }
 
+  /**
+   * A static copy of the visible page(s) for the page-turn animation. Long
+   * chapters copy only the text on screen, laid out the same way, so the
+   * many copies the bending page needs stay cheap to lay out.
+   */
   snapshot() {
-    return this.sheet.cloneNode(true) as HTMLElement;
+    const ch = this.book.chapters[this.chapter];
+    const root = this.chapterNode;
+    if (!ch || !root || ch.text.length < 12000) return this.sheet.cloneNode(true) as HTMLElement;
+    const [s, e] = this.pageRange();
+    const range = rangeFor(root, s, e);
+    if (!range || e - s < 20) return this.sheet.cloneNode(true) as HTMLElement;
+
+    const sheet = this.sheet.cloneNode(false) as HTMLElement;
+    const viewport = this.viewport.cloneNode(false) as HTMLElement;
+    const flow = this.flow.cloneNode(false) as HTMLElement;
+    flow.style.transform = 'none';
+    const page = root.cloneNode(false) as HTMLElement;
+    page.classList.add('page-snap');
+    page.appendChild(range.cloneContents());
+    // A paragraph cut at the top of the page continues the previous page: no indent.
+    const startNode = range.startContainer;
+    const block = (startNode.nodeType === Node.TEXT_NODE ? startNode.parentElement : (startNode as Element))?.closest('p,div,li,blockquote,h1,h2,h3,h4,h5,h6');
+    const midBlock = block && root.contains(block) && offsetOfNode(root, block) < s;
+    if (midBlock) page.classList.add('cont-start');
+    // A paragraph cut at the bottom keeps its last line justified.
+    const endNode = range.endContainer;
+    const endBlock = (endNode.nodeType === Node.TEXT_NODE ? endNode.parentElement : (endNode as Element))?.closest('p,div,li,blockquote');
+    if (endBlock && root.contains(endBlock) && offsetOfNode(root, endBlock) + (endBlock.textContent?.length ?? 0) > e) page.classList.add('cont-end');
+    flow.appendChild(page);
+    viewport.appendChild(flow);
+    sheet.appendChild(viewport);
+    return sheet;
   }
 
   destroy() {

@@ -7,7 +7,7 @@ import { onSettings, persistQuietly, settings, update } from '../settings';
 import { settingsPanel } from '../settingsPanel';
 import { closeSheets, download, fmtMinutes, h, icon, iconBtn, sheet, toast } from '../ui';
 import type { Engine } from './engine';
-import { PageTurner, rustle } from './flip';
+import { PageTurner, copySnap, rustle } from './flip';
 import { ReflowEngine } from './reflow';
 import { sentenceAround, textOffset } from './text';
 import { xray } from './xray';
@@ -157,34 +157,38 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
 
   // ---------------------------------------------------------------- turning
   let turning = false;
+  let queued: 1 | -1 | 0 = 0;
   async function turn(dir: 1 | -1) {
     clearSelection();
-    if (turner.busy) turner.cancelNow();
-    if (turning) return;
-    if (!engine.canStep(dir)) {
-      if (dir === 1) showEndCard();
-      else bounce(dir);
-      return;
-    }
+    // A press that lands while a turn is being set up is remembered, not dropped.
+    if (turning) { queued = dir; return; }
     turning = true;
     try {
+      // Turning again mid-animation: let the current page land quickly first.
+      if (turner.busy) await turner.hurry();
+      if (!engine.canStep(dir)) {
+        if (dir === 1) showEndCard();
+        else bounce(dir);
+        return;
+      }
       const anim = reducedMotion() ? 'none' : settings.anim;
       if (anim === 'none') {
         await engine.step(dir);
       } else {
         const oldSnap = engine.snapshot();
-        const freeze = oldSnap.cloneNode(true) as HTMLElement;
+        const freeze = copySnap(oldSnap);
         freeze.classList.add('flip-freeze');
         stage.appendChild(freeze);
         await engine.step(dir);
         turner.begin(dir, oldSnap, engine.snapshot(), anim);
         freeze.remove();
         if (settings.sound) rustle();
-        void turner.animateTo(1, anim === 'flip' ? 620 : 380);
+        void turner.animateTo(1, anim === 'flip' ? (engine.spread ? 780 : 620) : anim === 'slide' ? 440 : 320);
       }
       afterMove(dir);
     } finally {
       turning = false;
+      if (queued) { const q = queued; queued = 0; void turn(q); }
     }
   }
 
@@ -218,10 +222,15 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
     if (e.button !== 0) return;
     down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, type: e.pointerType };
     drag = null;
+    trail = [{ x: e.clientX, t: performance.now() }];
   });
 
+  let trail: { x: number; t: number }[] = [];
   stage.addEventListener('pointermove', (e) => {
     if (!down || e.pointerId !== down.id || down.type === 'mouse') return;
+    const now = performance.now();
+    trail.push({ x: e.clientX, t: now });
+    while (trail.length > 2 && now - trail[0].t > 90) trail.shift();
     const dx = e.clientX - down.x;
     const dy = e.clientY - down.y;
     if (!drag && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.3 && !hasSelection()) {
@@ -232,7 +241,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
       turning = true;
       if (turner.busy) turner.cancelNow();
       const oldSnap = engine.snapshot();
-      const freeze = oldSnap.cloneNode(true) as HTMLElement;
+      const freeze = copySnap(oldSnap);
       freeze.classList.add('flip-freeze');
       stage.appendChild(freeze);
       drag.ready = engine.step(dir).then(() => {
@@ -265,12 +274,15 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
     drag = null;
     suppressClick = true;
     await g.ready;
-    const dx = e.clientX - d.x;
-    const v = Math.abs(dx) / Math.max(1, performance.now() - d.t);
-    const commit = turner.progress > 0.28 || (v > 0.45 && Math.sign(dx) === -g.dir);
+    // Velocity over the last ~90 ms decides a flick, signed in the turn direction.
+    const a = trail[0];
+    const b = trail[trail.length - 1];
+    const v = a && b && b.t > a.t ? ((b.x - a.x) / (b.t - a.t)) * -g.dir : 0; // px/ms, + = towards completing
+    const commit = v > 0.35 || (turner.progress > 0.3 && v > -0.2);
     if (commit) {
       if (settings.sound) rustle();
-      await turner.animateTo(1, 520);
+      // A fast flick lands faster.
+      await turner.animateTo(1, Math.max(260, 560 - v * 160), false, true);
       afterMove(g.dir);
     } else {
       await turner.animateToKeep(0, 360);

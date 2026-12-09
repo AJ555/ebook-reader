@@ -406,6 +406,8 @@ body.reading { overflow: hidden; }
 .flow .x-poem p, .flow .x-stanza p, .flow .x-verse p, .flow .x-poem div { text-indent: -1em; padding-left: 1em; }
 .flow .x-smcap, .flow .x-sc { font-variant: small-caps; }
 .flow .x-pagenum, .flow .x-pageno { display: none; }
+.flow .page-snap.cont-start > :first-child, .flow .page-snap.cont-start > :first-child p:first-child { text-indent: 0; }
+.flow.justify .page-snap.cont-end > :last-child, .flow.justify .page-snap.cont-end > :last-child p:last-child { text-align-last: justify; }
 .flow .sentinel { display: inline-block; width: 1px; height: 1px; }
 
 /* highlights */
@@ -522,20 +524,20 @@ mark.flash { background: color-mix(in oklab, var(--accent) 35%, transparent); co
 .flip-layer, .flip-freeze { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
 .flip-layer { transform-style: preserve-3d; }
 .flip-region { position: absolute; top: 0; bottom: 0; overflow: hidden; }
-.flip-snap { position: absolute; top: 0; bottom: 0; right: auto; width: 100%; }
-.flip-layer.spread .flip-snap { width: 200%; }
-.flip-leaf { position: absolute; inset: 0; transform-origin: left center; transform-style: preserve-3d; will-change: transform; }
-.flip-leaf.half { left: 50%; right: 0; width: 50%; }
-.flip-face { position: absolute; inset: 0; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; background: var(--bg); }
+.flip-snap { position: absolute; top: 0; bottom: 0; right: auto; }
+.flip-leaf { position: absolute; top: 0; bottom: 0; transform-origin: left center; transform-style: preserve-3d; will-change: transform; }
+.flip-strip { position: absolute; top: 0; bottom: 0; transform-origin: left center; transform-style: preserve-3d; will-change: transform; }
+.flip-face { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; background: var(--bg); }
 .flip-face.back { transform: rotateY(180deg); }
-.flip-face.back.paper { background: linear-gradient(90deg, color-mix(in oklab, var(--bg) 94%, var(--fg)), var(--bg) 30%); }
-.flip-face.back.paper::before { content: ''; position: absolute; inset: 0; opacity: 0.05; background: var(--fg); }
-.flip-shade { position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 2; }
-.front > .flip-shade { background: linear-gradient(90deg, rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.0) 30%, rgb(0 0 0 / 0.35)); }
-.back > .flip-shade { background: linear-gradient(270deg, rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.0) 40%, rgb(0 0 0 / 0.3)); }
-.flip-cast { position: absolute; top: 0; bottom: 0; left: 0; width: 0; opacity: 0; background: linear-gradient(90deg, rgb(0 0 0 / 0.3), rgb(0 0 0 / 0.08) 25%, transparent 60%); }
-[data-theme='dusk'] .flip-cast, [data-theme='night'] .flip-cast { background: linear-gradient(90deg, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.2) 25%, transparent 60%); }
-.anim-slide .flip-leaf, .anim-fade .flip-leaf { box-shadow: none; }
+/* the back of a single page: plain paper, a touch darker, faint show-through */
+.flip-face.back.paper { background: color-mix(in oklab, var(--bg) 95%, var(--fg)); }
+.flip-shade { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+/* a fine light rim on the free edge gives the paper some thickness */
+.flip-face.front.edge::after { content: ''; position: absolute; top: 0; bottom: 0; right: 0; width: 1.5px; z-index: 3; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.35)); }
+[data-theme='dusk'] .flip-face.front.edge::after, [data-theme='night'] .flip-face.front.edge::after { background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.08)); }
+.flip-under-shade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.flip-cast { position: absolute; top: 0; bottom: 0; left: 0; width: 0; opacity: 0; background: linear-gradient(90deg, rgb(0 0 0 / 0.26), rgb(0 0 0 / 0.07) 22%, transparent 55%); }
+[data-theme='dusk'] .flip-cast, [data-theme='night'] .flip-cast { background: linear-gradient(90deg, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.18) 22%, transparent 55%); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

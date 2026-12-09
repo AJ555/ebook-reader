@@ -50,6 +50,19 @@ export function copySnap(el: HTMLElement) {
   return c;
 }
 
+const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+/**
+ * Resolves once `el` has been painted with its pictures decoded, so a copy laid
+ * over the page never shows the page beneath it for a frame. Capped, so a slow
+ * image can't hold up a turn.
+ */
+export async function painted(el: HTMLElement, cap = 120) {
+  const imgs = Array.from(el.querySelectorAll('img'));
+  const decode = Promise.all(imgs.map((i) => i.decode().catch(() => undefined)));
+  await Promise.race([decode, new Promise((r) => setTimeout(r, cap))]);
+  await frame();
+}
+
 function div(cls: string) {
   const d = document.createElement('div');
   d.className = cls;
@@ -94,6 +107,11 @@ export class PageTurner {
 
   constructor(private stage: HTMLElement, private src: Snapshotter) {}
 
+  /** Resolves when the turn's layer is on screen (call after begin). */
+  ready() {
+    return this.container ? painted(this.container) : Promise.resolve();
+  }
+
   /** Call with the old snapshot taken *before* the engine moved, and after it moved. */
   begin(dir: Dir, oldA: HTMLElement, newA: HTMLElement, anim: TurnAnim, grab: Pt | null = null) {
     this.cancelNow();
@@ -101,7 +119,8 @@ export class PageTurner {
     this.anim = anim;
     this.busy = true;
     // Whole-pixel geometry keeps strip edges crisp (no hairlines between strips).
-    const W = Math.round(this.stage.getBoundingClientRect().width);
+    // Layout size, not on-screen size: the stage may be scaled down into a card.
+    const W = Math.round(this.stage.offsetWidth);
     const spread = this.src.spread;
     const spine = spread ? Math.round(W / 2) : 0;
     const leafW = W - spine;
@@ -113,7 +132,7 @@ export class PageTurner {
     this.underShade = div('flip-under-shade');
 
     if (anim === 'curl') {
-      const H = Math.round(this.stage.getBoundingClientRect().height);
+      const H = Math.round(this.stage.offsetHeight);
       // The page underneath where the engine's own render isn't the right one.
       if (spread) {
         if (dir === 1) container.appendChild(windowOnto(copySnap(oldA), 0, spine, 0, W));

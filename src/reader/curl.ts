@@ -146,7 +146,8 @@ export class Curl {
     this.flap = div(`curl-wrap curl-flap${spread ? '' : ' paper'}`);
     // A spread shows the next page on the back. A single page shows its own
     // text faintly through the paper, mirrored.
-    this.flapContent = this.place(spread ? pageB : pageA);
+    // (pageB is a separate copy for a single page: one element can't sit on both faces.)
+    this.flapContent = this.place(pageB);
     if (!spread) this.flapContent.classList.add('ghost');
     this.flapBand = div('curl-band');
     this.flap.append(this.flapContent, this.flapBand);

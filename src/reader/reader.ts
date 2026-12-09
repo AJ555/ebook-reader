@@ -9,7 +9,7 @@ import { settingsPanel } from '../settingsPanel';
 import { cover } from '../covers';
 import { closeSheets, download, fmtMinutes, h, icon, iconBtn, sheet, toast } from '../ui';
 import type { Engine } from './engine';
-import { PageTurner, copySnap, rustle } from './flip';
+import { PageTurner, copySnap, painted, rustle } from './flip';
 import { ReflowEngine } from './reflow';
 import { sentenceAround, textOffset } from './text';
 import { speaker } from './tts';
@@ -356,8 +356,12 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
         const freeze = copySnap(oldSnap);
         freeze.classList.add('flip-freeze');
         stage.appendChild(freeze);
+        // The cover copy must be on screen before the page beneath changes,
+        // and the turn's layer before the cover comes off: no flash of the next page.
+        await painted(freeze);
         await engine.step(dir);
         turner.begin(dir, oldSnap, engine.snapshot(), anim);
+        await turner.ready();
         freeze.remove();
         if (settings.sound) rustle();
         if (settings.haptics) setTimeout(() => haptic('light'), anim === 'curl' || anim === 'flip' ? 380 : 160);
@@ -441,8 +445,9 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
       const freeze = copySnap(oldSnap);
       freeze.classList.add('flip-freeze');
       stage.appendChild(freeze);
-      drag.ready = engine.step(dir).then(() => {
+      drag.ready = painted(freeze).then(() => engine.step(dir)).then(async () => {
         turner.begin(dir, oldSnap, engine.snapshot(), anim, grab);
+        await turner.ready();
         freeze.remove();
       });
       try {

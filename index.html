@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f5efe3" />
+    <meta name="description" content="Quire — a calm, beautiful ebook reader with real page turns." />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>Quire</title>
+    <script>
+      // Paint the saved theme before anything loads, so there is no bright flash at night.
+      try {
+        var s = JSON.parse(localStorage.getItem('quire.settings') || '{}');
+        var t = { paper: '#f5efe3', sepia: '#eadcc2', sage: '#dfe4d6', dusk: '#2a2930', night: '#141312' };
+        var h = new Date().getHours();
+        var id = s.theme || 'paper';
+        if (s.autoNight !== false && (h >= 20 || h < 7) && id !== 'dusk') id = 'night';
+        document.documentElement.style.background = t[id];
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,38 @@
+{
+  "name": "quire",
+  "version": "1.0.0",
+  "description": "Quire — a calm, beautiful ebook reader",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "node server.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AJ555/ebook-reader.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/AJ555/ebook-reader/issues"
+  },
+  "homepage": "https://github.com/AJ555/ebook-reader#readme",
+  "dependencies": {
+    "@fontsource-variable/fraunces": "^5.3.1",
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource/atkinson-hyperlegible": "^5.3.1",
+    "@fontsource/eb-garamond": "^5.3.1",
+    "@fontsource/literata": "^5.3.1",
+    "jszip": "^3.10.2",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  },
+  "type": "module",
+  "private": true
+}

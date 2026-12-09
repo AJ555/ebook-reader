@@ -1,0 +1,10 @@
+{
+  "name": "Quire",
+  "short_name": "Quire",
+  "description": "A calm, beautiful ebook reader.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5efe3",
+  "theme_color": "#f5efe3",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

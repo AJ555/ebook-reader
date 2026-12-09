@@ -3,6 +3,7 @@
 // hand-picked shelf of classic comic strips, any OPDS catalogue, and links.
 import { download, gutenbergFetch, type RemoteBook } from './books';
 import { cachedJson, get, getJson, getText } from './net';
+import { globalStorybooks } from './storybooks';
 
 export interface Item {
   key: string;
@@ -434,4 +435,4 @@ export function linkItem(url: string): Item {
   return { key: id, id, title: name || 'Book', author: 'Unknown author', remote: { id, title: name || 'Book', author: 'Unknown author', source: 'web', sourceUrl: url, fetch: () => download(url) } };
 }
 
-export const SOURCES: Source[] = [gutenberg, standardEbooks, childrensLibrary, storyWeaver, comics, wikisource];
+export const SOURCES: Source[] = [gutenberg, standardEbooks, childrensLibrary, storyWeaver, globalStorybooks, comics, wikisource];

@@ -22,6 +22,8 @@ export class PdfEngine implements Engine {
   private outline: TocEntry[] = [];
   private texts: string[] | null = null;
   private renderId = 0;
+  /** Width / height of the first page; picture books are often wider than tall. */
+  aspect = 0.7;
 
   constructor(private doc: Doc, private stage: HTMLElement, public title: string) {
     this.sheet = document.createElement('div');
@@ -34,6 +36,12 @@ export class PdfEngine implements Engine {
   }
 
   async init() {
+    try {
+      const v = (await this.doc.getPage(1)).getViewport({ scale: 1 });
+      this.aspect = v.width / v.height;
+    } catch {
+      /* keep the default */
+    }
     try {
       const out = await this.doc.getOutline();
       const walk = async (items: any[] | null, depth: number) => {
@@ -58,7 +66,7 @@ export class PdfEngine implements Engine {
   async layout() {
     const W = this.stage.clientWidth;
     const H = this.stage.clientHeight;
-    this.spread = W >= 960 && W > H * 1.2 && this.count > 1;
+    this.spread = W >= 960 && W > H * 1.2 && this.count > 1 && this.aspect < 1;
     if (this.spread && this.page % 2 === 1) this.page -= 1;
     await this.draw();
   }
@@ -67,7 +75,8 @@ export class PdfEngine implements Engine {
     const id = ++this.renderId;
     const W = this.stage.clientWidth;
     const H = this.stage.clientHeight;
-    const pad = 28;
+    // Wide pages on a wide screen fill it, edge to edge.
+    const pad = this.aspect > 1.05 && W > H ? 6 : W < 600 ? 10 : 28;
     const pages = this.spread ? [this.page, this.page + 1].filter((p) => p < this.count) : [this.page];
     const slotW = (W - pad * 2) / (this.spread ? 2 : 1);
     const slotH = H - pad * 2;

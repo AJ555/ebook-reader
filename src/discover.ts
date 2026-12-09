@@ -1,10 +1,11 @@
 // Discover: browse free catalogues and add books to the library.
-import { addRemote, allBooks, importFile } from './books';
+import { addRemote, allBooks, importFile, rememberStoryWeaver } from './books';
 import { cover } from './covers';
-import type { BookMeta } from './db';
+import { db, type BookMeta } from './db';
 import { native } from './net';
 import { SOURCES, SW_LANGS, addOpdsCatalog, linkItem, opdsCatalogs, opdsFeed, removeOpdsCatalog, type Item, type OpdsFeed, type Page, type Source } from './sources';
 import { landscape } from './art';
+import { GS_LANGS, gsLang, setGsLang } from './storybooks';
 import { h, icon, sheet, toast } from './ui';
 
 type PageFn = (route: 'discover', ...content: (Node | null)[]) => void;
@@ -14,6 +15,7 @@ const TABS: { id: string; label: string; icon: string }[] = [
   { id: 'standard', label: 'Standard Ebooks', icon: 'sparkle' },
   { id: 'iacl', label: 'Kids’ library', icon: 'smile' },
   { id: 'storyweaver', label: 'Indian stories', icon: 'globe' },
+  { id: 'storybooks', label: 'Picture books', icon: 'smile' },
   { id: 'comics', label: 'Comics', icon: 'image' },
   { id: 'wikisource', label: 'Wikisource', icon: 'quote' },
   { id: 'opds', label: 'Catalogues', icon: 'library' },
@@ -21,7 +23,7 @@ const TABS: { id: string; label: string; icon: string }[] = [
 ];
 
 // Each catalogue gets its own landscape on its banner.
-const ART: Record<string, number> = { gutenberg: 0, standard: 5, iacl: 2, storyweaver: 4, comics: 3, wikisource: 6 };
+const ART: Record<string, number> = { gutenberg: 0, standard: 5, iacl: 2, storyweaver: 4, storybooks: 1, comics: 3, wikisource: 6 };
 
 let tab = localStorage.getItem('quire.discoverTab') || 'gutenberg';
 const shelfOf: Record<string, string> = {};
@@ -90,7 +92,10 @@ function sourceView(src: Source, body: HTMLElement, open: (b: BookMeta) => void)
   const langSel = src.id === 'storyweaver'
     ? h('select', { class: 'select', 'aria-label': 'Story language', onchange: (e: Event) => { localStorage.setItem('quire.swLang', (e.target as HTMLSelectElement).value); load(); } },
       ...SW_LANGS.map((l) => h('option', { value: l, selected: (localStorage.getItem('quire.swLang') || 'English') === l }, l)))
-    : null;
+    : src.id === 'storybooks'
+      ? h('select', { class: 'select', 'aria-label': 'Story language', onchange: (e: Event) => { setGsLang((e.target as HTMLSelectElement).value); load(); } },
+        ...GS_LANGS.map(([code, label]) => h('option', { value: code, selected: gsLang() === code }, label)))
+      : null;
 
   let gen = 0;
   const show = async (p: Promise<Page>, append: boolean) => {
@@ -180,9 +185,15 @@ function detail(it: Item, open: (b: BookMeta) => void) {
   const c = cover({ title: it.title, author: it.author }, 'md');
   if (it.cover) c.appendChild(h('img', { src: it.cover, alt: '', class: 'g-img', referrerpolicy: 'no-referrer' }));
   let action: Node;
-  if (it.external) {
+  if (it.external && it.owned) {
+    action = h('button', { class: 'btn wide', onclick: async () => { const b = await db.get<BookMeta>('books', it.id); close(); if (b) open(b); } }, 'Open');
+  } else if (it.external) {
+    const go = () => {
+      if (it.id.startsWith('sw:')) rememberStoryWeaver({ slug: it.id.slice(3), title: it.title, author: it.author, cover: it.cover });
+      openExternal(it.external!);
+    };
     action = h('div', { class: 'detail-actions' },
-      h('button', { class: 'btn wide', onclick: () => openExternal(it.external!) }, 'Read on StoryWeaver ↗'),
+      h('button', { class: 'btn wide', onclick: go }, 'Read on StoryWeaver ↗'),
       h('p', { class: 'muted small' }, 'StoryWeaver asks for a free account to read or download. Download the PDF or ePub there, then add it here:'),
       h('button', { class: 'btn ghost wide', onclick: () => pickFile((b) => (close(), open(b))) }, icon('upload', 16), 'Add the downloaded file'));
   } else {

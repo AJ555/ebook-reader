@@ -34,7 +34,7 @@ import '@fontsource/noto-serif-devanagari/600.css';
 import './styles.css';
 import './design.css';
 
-import { FORMAT_LABEL, allBooks, deleteBook, importFile, seedClassics } from './books';
+import { FORMAT_LABEL, allBooks, deleteBook, importFile, seedClassics, tidyImportedTitles } from './books';
 import { discoverView } from './discover';
 import { onBackButton, onOpenedFile, saveFile, setSystemBars } from './native';
 import { grainUrl, landscape } from './art';
@@ -680,6 +680,7 @@ onSettings(paintBars);
 
 (async () => {
   await seedClassics();
+  await tidyImportedTitles().catch(() => undefined);
   route();
   paintBars();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => undefined);

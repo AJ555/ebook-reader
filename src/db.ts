@@ -30,6 +30,9 @@ export interface BookMeta {
   description?: string;
   language?: string;
   readingMs?: number;
+  orientation?: 'landscape' | 'portrait'; // per-book screen lock
+  rotateHinted?: boolean;
+  fileSig?: string; // name + size of an imported file, to spot it again
   chapterLabel?: string; // where the reader is, for the home screen
   minutesLeft?: number; // estimated time left in the book
 }

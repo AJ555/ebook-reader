@@ -10,7 +10,7 @@ export const native = Capacitor.isNativePlatform();
 export const platform = Capacitor.getPlatform(); // 'android' | 'ios' | 'web'
 
 /** Hosts that answer browsers directly (they send Access-Control-Allow-Origin). */
-const CORS_OK = new Set(['gutendex.com', 'archive.org', 'standardebooks.org', 'en.wikisource.org', 'api.dictionaryapi.dev', 'en.wikipedia.org', 'api.mymemory.translated.net']);
+const CORS_OK = new Set(['gutendex.com', 'archive.org', 'standardebooks.org', 'en.wikisource.org', 'api.dictionaryapi.dev', 'en.wikipedia.org', 'api.mymemory.translated.net', 'cdn.jsdelivr.net', 'data.jsdelivr.com']);
 
 function viaProxy(url: string) {
   const u = new URL(url);

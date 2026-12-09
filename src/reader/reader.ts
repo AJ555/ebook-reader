@@ -3,7 +3,7 @@
 import { bookFile, loadReflow } from '../books';
 import { addReadingTime, db, uid, type Annotation, type BookMeta, type Position } from '../db';
 import { lookupSheet, quickDefine } from '../lookup';
-import { haptic, keepAwake, shareText, volumeKeysTurnPages } from '../native';
+import { haptic, keepAwake, lockRotation, native, shareText, volumeKeysTurnPages } from '../native';
 import { FONTS, THEMES, onSettings, persistQuietly, settings, update } from '../settings';
 import { settingsPanel } from '../settingsPanel';
 import { cover } from '../covers';
@@ -81,11 +81,44 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   const topChapter = h('span', { class: 'top-chap' });
   const backBtn = iconBtn('back', 'Library', () => exit());
   backBtn.classList.add('round-btn');
+  // Fixed pages (PDFs, comics) can lock the screen sideways, per book.
+  const rotateBtn = reflow ? null : iconBtn('rotate', 'Rotate for full screen', () => toggleLandscape());
+  rotateBtn?.classList.add('round-btn');
   const top = h('header', { class: 'reader-top chrome' },
     backBtn,
     h('button', { class: 'top-title', title: 'About this book', onclick: () => openDetails() }, topChapter, h('strong', null, meta.title)),
-    bookmarkBtn,
+    h('div', { class: 'top-right' }, rotateBtn, bookmarkBtn),
   );
+  const pageAspect = () => (engine as unknown as { aspect?: number }).aspect ?? 0.7;
+  function applyOrientation() {
+    rotateBtn?.classList.toggle('active', meta.orientation === 'landscape');
+    el.classList.toggle('landscape-lock', meta.orientation === 'landscape');
+    if (meta.orientation) {
+      void lockRotation(meta.orientation);
+      // Browsers only lock the screen in full screen.
+      if (!native && meta.orientation === 'landscape' && !document.fullscreenElement) document.documentElement.requestFullscreen?.().then(() => lockRotation('landscape')).catch(() => undefined);
+    } else void lockRotation(settings.rotation);
+  }
+  function toggleLandscape() {
+    meta.orientation = meta.orientation === 'landscape' ? undefined : 'landscape';
+    if (!meta.orientation && !native && document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+    db.put('books', meta);
+    applyOrientation();
+    hint?.remove();
+  }
+  // Wide picture-book pages on an upright phone: offer to turn the screen.
+  let hint: HTMLElement | null = null;
+  function maybeHintRotate() {
+    if (reflow || meta.orientation || meta.rotateHinted || pageAspect() < 1.15 || el.clientWidth > el.clientHeight) return;
+    meta.rotateHinted = true;
+    db.put('books', meta);
+    hint = h('div', { class: 'rotate-hint', role: 'status' },
+      icon('rotate', 18), h('span', null, 'Wide pages — turn sideways to fill the screen'),
+      h('button', { class: 'btn small accent', onclick: () => toggleLandscape() }, 'Rotate'),
+      iconBtn('close', 'Dismiss', () => hint?.remove()));
+    el.appendChild(hint);
+    setTimeout(() => hint?.remove(), 12000);
+  }
   // Tools sit in a slim rail on the page's edge.
   const rail = h('nav', { class: 'tool-rail chrome', 'aria-label': 'Reader tools' },
     iconBtn('toc', 'Contents (T)', () => openToc()),
@@ -1270,6 +1303,7 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   // ---------------------------------------------------------------- settings & resize
   let layoutTimer = 0;
   const relayout = () => {
+    if (el.clientWidth > el.clientHeight) hint?.remove();
     clearTimeout(layoutTimer);
     layoutTimer = window.setTimeout(async () => {
       turner.cancelNow();
@@ -1311,6 +1345,10 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
     clearInterval(barTick);
     keepAwake(false);
     volumeKeysTurnPages(false);
+    if (meta.orientation) {
+      void lockRotation(settings.rotation);
+      if (!native && document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+    }
     document.removeEventListener('visibilitychange', onVisible);
     clearTimeout(saveTimer);
     document.removeEventListener('keydown', onKey);
@@ -1341,6 +1379,8 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   }
   persist();
   refresh();
+  applyOrientation();
+  setTimeout(maybeHintRotate, 900);
   setChrome(!meta.position);
   if (!meta.position) setTimeout(() => setChrome(false), 2200);
 }

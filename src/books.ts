@@ -108,11 +108,43 @@ export async function importFile(file: File): Promise<BookMeta> {
   const hint = formatOf(file.name, file.type);
   const format = await sniffFormat(file, hint);
   if (!format) throw new Error(`${file.name}: unsupported format. Quire opens EPUB, PDF, Kindle (DRM-free MOBI/AZW3), comics (CBZ/CBR), TXT and HTML.`);
+  // The same file opened again (say from Downloads) is the same book, with its place kept.
+  const fileSig = `${file.name}|${file.size}`;
+  const stem = file.name.replace(/\.[^.]+$/, '');
+  const sw = storyWeaverMatch(stem);
+  const legacyTitle = stem.replace(/_+/g, ' ').trim();
+  const all = await db.all<BookMeta>('books');
+  const known = all.find((b) => b.hasFile && (b.fileSig === fileSig || (sw && b.id === `sw:${sw.slug}`)))
+    // Added before Quire remembered files: same name, same format.
+    ?? all.find((b) => b.hasFile && b.source === 'import' && !b.fileSig && b.format === format && (b.title === legacyTitle || b.title === prettyName(stem)));
+  if (known) {
+    if (!known.fileSig) {
+      known.fileSig = fileSig;
+      if (known.title === legacyTitle) known.title = sw?.title || prettyName(stem);
+      if (sw?.author && known.author === 'Unknown author') known.author = sw.author;
+      await db.put('books', known);
+    }
+    return known;
+  }
   const meta: BookMeta = {
-    id: uid(), title: file.name.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').trim() || 'Untitled', author: 'Unknown author', format, addedAt: Date.now(),
-    progress: 0, collections: isComic(format) ? ['Comics'] : [], source: 'import', hasFile: true,
+    id: sw ? `sw:${sw.slug}` : uid(), title: prettyName(stem) || 'Untitled', author: 'Unknown author', format, addedAt: Date.now(),
+    progress: 0, collections: isComic(format) ? ['Comics'] : sw ? ['Kids', 'Indian stories'] : [], source: 'import', hasFile: true, fileSig,
   };
   await describe(meta, file);
+  if (sw) {
+    // Catalogue details beat whatever the PDF says about itself.
+    if (sw.title) meta.title = sw.title;
+    if (sw.author) meta.author = sw.author;
+    meta.sourceUrl = `https://storyweaver.org.in/en/stories/${sw.slug}`;
+    if (sw.cover) {
+      try {
+        const img = await get(sw.cover, { timeout: 15000 });
+        if (img.ok) meta.coverUrl = await thumbnail(await img.blob());
+      } catch {
+        /* the PDF's first page will do */
+      }
+    }
+  }
   await db.put('files', file, meta.id);
   await db.put('books', meta);
   return meta;
@@ -217,4 +249,39 @@ export async function deleteBook(id: string) {
   await db.del('books', id);
   await db.del('files', id);
   for (const a of await db.byBook(id)) await db.del('annotations', a.id);
+}
+
+/** "98-rani-s-first-day-at-school" → "Rani's First Day at School". */
+export function prettyName(stem: string) {
+  let t = stem.replace(/_+/g, ' ').trim();
+  if (/^[\d-]*[a-z0-9]+(-[a-z0-9]+)+$/i.test(t)) {
+    const small = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'at', 'in', 'on', 'to', 'for', 'with']);
+    t = t.replace(/^\d+-/, '').replace(/-s-/g, "'s-").replace(/-s$/, "'s").split('-')
+      .map((w, i) => (i > 0 && small.has(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+  }
+  return t;
+}
+
+export interface SwSeen { slug: string; title?: string; author?: string; cover?: string }
+const SW_SEEN = 'quire.swSeen';
+/** Remember a StoryWeaver story the reader went to fetch, so its download can be matched. */
+export function rememberStoryWeaver(it: SwSeen) {
+  const list: SwSeen[] = JSON.parse(localStorage.getItem(SW_SEEN) || '[]').filter((x: SwSeen) => x.slug !== it.slug);
+  list.unshift(it);
+  localStorage.setItem(SW_SEEN, JSON.stringify(list.slice(0, 80)));
+}
+/** StoryWeaver downloads are named "<id>-<slug>.pdf" or "<slug>.epub". */
+function storyWeaverMatch(stem: string): SwSeen | null {
+  const slug = stem.toLowerCase().replace(/\s*\(\d+\)$/, '').replace(/^\d+-/, '');
+  const list: SwSeen[] = JSON.parse(localStorage.getItem(SW_SEEN) || '[]');
+  return list.find((x) => x.slug === slug || slug.endsWith(x.slug)) ?? null;
+}
+
+/** Imported books named like "98-some-story-slug" get readable titles. */
+export async function tidyImportedTitles() {
+  for (const b of await db.all<BookMeta>('books')) {
+    if (b.source !== 'import' || !/^[\d-]*[a-z0-9]+(-[a-z0-9]+)+$/i.test(b.title)) continue;
+    b.title = prettyName(b.title);
+    await db.put('books', b);
+  }
 }

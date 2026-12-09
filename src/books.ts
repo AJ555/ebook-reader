@@ -110,9 +110,17 @@ export async function bookFile(meta: BookMeta): Promise<Blob> {
   const stored = await db.get<Blob>('files', meta.id);
   if (stored) return stored;
   if (meta.url) {
-    const r = await fetch(meta.url);
+    // Classics may be stored as .json ({ b64 }) on hosts that cannot serve .epub.
+    const url = import.meta.env.VITE_CLASSICS_JSON ? meta.url.replace(/\.epub$/, '.json') : meta.url;
+    const r = await fetch(url);
     if (!r.ok) throw new Error(`Could not load ${meta.title}`);
-    const blob = await r.blob();
+    let blob: Blob;
+    if (url.endsWith('.json')) {
+      const bin = atob((await r.json()).b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      blob = new Blob([bytes], { type: 'application/epub+zip' });
+    } else blob = await r.blob();
     await db.put('files', blob, meta.id);
     meta.hasFile = true;
     await db.put('books', meta);

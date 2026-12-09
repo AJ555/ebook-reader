@@ -27,4 +27,6 @@ export const CLASSICS: Classic[] = [
   { gid: 1952, title: 'The Yellow Wallpaper', author: 'Charlotte Perkins Gilman', year: '1892', blurb: 'A short, unsettling story of confinement.' },
 ];
 
-export const classicUrl = (gid: number) => `${import.meta.env.BASE_URL}classics/pg${gid}.epub`;
+// Hosts that cannot serve .epub files get the books as base64 JSON (VITE_CLASSICS_JSON=1).
+export const classicUrl = (gid: number) =>
+  `${import.meta.env.BASE_URL}classics/pg${gid}.${import.meta.env.VITE_CLASSICS_JSON ? 'json' : 'epub'}`;

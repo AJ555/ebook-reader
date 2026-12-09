@@ -501,3 +501,19 @@ html, body { overflow-x: clip; }
 /* the language picker sits above the source name, never on it */
 .source-banner:has(.select) .source-banner-text { padding-top: 64px; }
 .source-banner .select { max-width: calc(100% - 24px); }
+
+/* ---------------------------------------------------------------- long titles never widen a layout */
+body { overflow-wrap: break-word; }
+h1, h2, h3, .card-title, .book-title { overflow-wrap: anywhere; }
+.cover-title { overflow-wrap: break-word; }
+.cover-title { max-width: 100%; }
+.continue-body { grid-template-columns: minmax(140px, 220px) minmax(0, 1fr); }
+.continue-meta, .continue-title-row > h2 { min-width: 0; }
+.continue-sub { flex-wrap: nowrap; }
+.continue-sub span:first-child { min-width: 0; flex: 1 1 auto; max-width: none; }
+.continue-sub span + span { flex: none; }
+@media (max-width: 560px) { .continue-body { grid-template-columns: minmax(0, 1fr); } }
+/* Grid and flex rows: a child may shrink below its text's natural width. */
+:where(.grid, .stacks, .shelf-items, .welcome, .hero, .g-detail-top, .bm-head, .time-row, .scrub-row, .stats-panel, .detail-stats, .insight-top, .light-row, .list-main, .continue-title-row, .row, .menu-item, .card, .card-meta, .strip-item, .fan-item, .discover-grid, .sheet, .voice-list button, .note-item, .top-title) > * { min-width: 0; }
+.pct, .badge, .count, .streak-chip, .chip, .pill, .btn, .time-chip { white-space: nowrap; }
+.continue-title-row > .pct { flex: none; min-width: auto; }

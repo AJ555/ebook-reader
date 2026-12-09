@@ -4,6 +4,7 @@
 import { download, gutenbergFetch, type RemoteBook } from './books';
 import { cachedJson, get, getJson, getText } from './net';
 import { globalStorybooks } from './storybooks';
+import { webPageBook } from './webstory';
 
 export interface Item {
   key: string;
@@ -429,10 +430,27 @@ export async function opdsFeed(url: string, auth?: string): Promise<OpdsFeed> {
 
 // ---------------------------------------------------------------- a direct link
 
-export function linkItem(url: string): Item {
+export function linkItem(url: string, onProgress?: (msg: string) => void): Item {
   const name = decodeURIComponent(new URL(url).pathname.split('/').pop() || 'Book').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
   const id = `web:${url}`;
-  return { key: id, id, title: name || 'Book', author: 'Unknown author', remote: { id, title: name || 'Book', author: 'Unknown author', source: 'web', sourceUrl: url, fetch: () => download(url) } };
+  const remote: RemoteBook = {
+    id,
+    title: name || 'Book',
+    author: 'Unknown author',
+    source: 'web',
+    sourceUrl: url,
+    fetch: async () => {
+      const b = await download(url);
+      if (!/html/i.test(b.type) && !/^\s*<(!doctype html|html)/i.test(await b.slice(0, 200).text())) return b;
+      // A web page, not a book file: save its text (and any stories it links to) as a book.
+      onProgress?.('Saving page…');
+      const book = await webPageBook(url, { follow: true, progress: (d, t) => onProgress?.(`Saving stories ${d}/${t}…`) });
+      remote.title = book.title;
+      remote.author = book.author;
+      return book.blob;
+    },
+  };
+  return { key: id, id, title: remote.title, author: remote.author, remote };
 }
 
 export const SOURCES: Source[] = [gutenberg, standardEbooks, childrensLibrary, storyWeaver, globalStorybooks, comics, wikisource];

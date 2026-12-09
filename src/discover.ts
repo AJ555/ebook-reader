@@ -301,13 +301,13 @@ function renderFeed(feed: OpdsFeed, area: HTMLElement, open: (b: BookMeta) => vo
 // ---------------------------------------------------------------- a link
 
 function linkView(body: HTMLElement, open: (b: BookMeta) => void) {
-  const input = h('input', { class: 'input big', type: 'url', inputmode: 'url', placeholder: 'https://… link to an EPUB, PDF, MOBI, CBZ or CBR file' }) as HTMLInputElement;
+  const input = h('input', { class: 'input big', type: 'url', inputmode: 'url', placeholder: 'https://… a book file, or a web page with stories' }) as HTMLInputElement;
   const btn = h('button', { class: 'btn' }, 'Add to library') as HTMLButtonElement;
   const form = h('form', { class: 'link-form', onsubmit: async (e: Event) => {
     e.preventDefault();
     let it: Item;
     try {
-      it = linkItem(input.value.trim());
+      it = linkItem(input.value.trim(), (m) => (btn.textContent = m));
     } catch {
       return toast('That doesn’t look like a web address.');
     }
@@ -323,7 +323,7 @@ function linkView(body: HTMLElement, open: (b: BookMeta) => void) {
     }
   } }, input, btn);
   body.replaceChildren(
-    h('div', { class: 'source-head' }, h('p', { class: 'muted source-blurb' }, 'Paste a direct link to a DRM-free book or comic — from a publisher, a library, a newsletter or your own cloud storage — and Quire downloads it to your device.')),
+    h('div', { class: 'source-head' }, h('p', { class: 'muted source-blurb' }, 'Paste a direct link to a DRM-free book or comic — from a publisher, a library, a newsletter or your own cloud storage — and Quire downloads it to your device. Paste a web page (a story, or a page of stories) and Quire saves its text and pictures as a book you can read offline.')),
     form,
     native ? h('p', { class: 'muted small' }, 'Tip: in your browser or Files app, choose “Open with” or “Share” → Quire to add a file you already downloaded.') : '',
   );

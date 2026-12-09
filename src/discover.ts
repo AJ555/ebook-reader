@@ -4,6 +4,7 @@ import { cover } from './covers';
 import type { BookMeta } from './db';
 import { native } from './net';
 import { SOURCES, SW_LANGS, addOpdsCatalog, linkItem, opdsCatalogs, opdsFeed, removeOpdsCatalog, type Item, type OpdsFeed, type Page, type Source } from './sources';
+import { landscape } from './art';
 import { h, icon, sheet, toast } from './ui';
 
 type PageFn = (route: 'discover', ...content: (Node | null)[]) => void;
@@ -18,6 +19,9 @@ const TABS: { id: string; label: string; icon: string }[] = [
   { id: 'opds', label: 'Catalogues', icon: 'library' },
   { id: 'link', label: 'From a link', icon: 'link' },
 ];
+
+// Each catalogue gets its own landscape on its banner.
+const ART: Record<string, number> = { gutenberg: 0, standard: 5, iacl: 2, storyweaver: 4, comics: 3, wikisource: 6 };
 
 let tab = localStorage.getItem('quire.discoverTab') || 'gutenberg';
 const shelfOf: Record<string, string> = {};
@@ -51,9 +55,9 @@ export async function discoverView(page: PageFn, open: (b: BookMeta) => void) {
 
   renderTabs();
   page('discover',
-    h('section', { class: 'discover-head' },
-      h('div', { class: 'eyebrow' }, 'Discover'),
-      h('h1', null, 'Free books, forever.'),
+    h('section', { class: 'page-head' },
+      h('div', { class: 'masthead' }, h('span', null, 'Quire'), h('i', null, '/'), h('span', null, 'Discover')),
+      h('h1', null, 'Free books, forever', h('span', { class: 'accent-dot' }, '.')),
       h('p', { class: 'lede' }, 'Classics, children’s stories and comics from public libraries and the public domain. Everything here is free to download and keep.'),
     ),
     tabs,
@@ -122,7 +126,10 @@ function sourceView(src: Source, body: HTMLElement, open: (b: BookMeta) => void)
   };
 
   body.replaceChildren(
-    h('div', { class: 'source-head' }, h('p', { class: 'muted source-blurb' }, src.blurb), langSel),
+    h('div', { class: 'source-banner' },
+      h('div', { class: 'source-art', html: landscape(src.id, { w: 900, h: 240, palette: ART[src.id] ?? 0, ground: 0.28 }).svg }),
+      h('div', { class: 'source-banner-text' }, h('div', { class: 'source-name' }, src.name), h('p', { class: 'source-blurb' }, src.blurb)),
+      langSel),
     form ?? "",
     chips,
     results,

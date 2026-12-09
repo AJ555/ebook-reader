@@ -152,6 +152,12 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
       meta.position = engine.position();
       meta.progress = engine.progress();
       meta.lastOpened = Date.now();
+      meta.chapterLabel = engine.chapterLabel() || undefined;
+      if (reflow) meta.minutesLeft = Math.round(engine.stats().charsLeftBook / settings.charsPerMin);
+      else {
+        const st = engine.stats();
+        meta.minutesLeft = Math.round((st.totalPages - st.page) * (meta.format === 'cbz' || meta.format === 'cbr' ? 0.4 : 1.5));
+      }
       if (meta.progress >= 0.995) meta.finished = true;
       await db.put('books', meta);
     }, 400);
@@ -1007,6 +1013,18 @@ export async function openReader(meta: BookMeta, root: HTMLElement, onExit: () =
   }
 
   activeReader.close = exit;
+  // Opened from the notes page: go to that passage (with a way back).
+  const want = sessionStorage.getItem('quire.jump');
+  if (want) {
+    sessionStorage.removeItem('quire.jump');
+    try {
+      const j = JSON.parse(want);
+      if (j.id === meta.id) await jump({ chapter: j.chapter, offset: j.offset }, reflow ? j.end : undefined);
+    } catch {
+      /* ignore */
+    }
+  }
+  persist();
   refresh();
   setChrome(!meta.position);
   if (!meta.position) setTimeout(() => setChrome(false), 2200);

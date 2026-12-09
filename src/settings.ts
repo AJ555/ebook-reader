@@ -37,7 +37,7 @@ export interface Settings {
 }
 
 export const THEMES: Record<ThemeId, { name: string; bg: string; fg: string; dark: boolean }> = {
-  paper: { name: 'Paper', bg: '#f5efe3', fg: '#3a332c', dark: false },
+  paper: { name: 'Paper', bg: '#f4ede2', fg: '#2a2e33', dark: false },
   sepia: { name: 'Sepia', bg: '#eadcc2', fg: '#4a3a29', dark: false },
   sage: { name: 'Sage', bg: '#dfe4d6', fg: '#2f392f', dark: false },
   dusk: { name: 'Dusk', bg: '#2a2930', fg: '#cfc6b6', dark: true },

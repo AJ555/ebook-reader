@@ -30,6 +30,8 @@ export interface BookMeta {
   description?: string;
   language?: string;
   readingMs?: number;
+  chapterLabel?: string; // where the reader is, for the home screen
+  minutesLeft?: number; // estimated time left in the book
 }
 
 export interface Annotation {

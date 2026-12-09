@@ -9,7 +9,7 @@
   --line: color-mix(in oklab, var(--fg) 12%, var(--bg));
   --surface: color-mix(in oklab, var(--fg) 4%, var(--bg));
   --raised: color-mix(in oklab, var(--bg) 96%, white);
-  --accent: #a85c42;
+  --accent: #bb5d3a;
   --accent-soft: color-mix(in oklab, var(--accent) 16%, var(--bg));
   --shadow: 0 1px 2px rgb(40 30 20 / 0.06), 0 8px 28px rgb(40 30 20 / 0.10);
   --ui: 'Inter Variable', system-ui, -apple-system, sans-serif;

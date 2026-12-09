@@ -37,6 +37,11 @@ function append(el: Node, children: Child[]) {
 
 const P: Record<string, string> = {
   back: '<path d="M15 18l-6-6 6-6"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
+  home: '<path d="M4 10.5L12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/>',
+  grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.6"/>',
+  shelf: '<path d="M3 20.5h18"/><rect x="5" y="6" width="3.2" height="14.5" rx=".6"/><rect x="9.6" y="4" width="3.2" height="16.5" rx=".6"/><path d="M15 7.2l3-.8 3.4 13.6-3 .8z"/>',
   next: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   close: '<path d="M18 6L6 18M6 6l12 12"/>',
   toc: '<path d="M4 6h16M4 12h10M4 18h13"/>',
